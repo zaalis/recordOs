@@ -114,7 +114,7 @@ button.row:hover { background: #242427; } button.row:active { background: #3a3a3
 .seat { width: 78px; height: 78px; gap: 3px; padding: 6px; background: linear-gradient(#ffffff2b, #fff0 60%) var(--tint); box-shadow: inset 0 0 0 1px #ffffff24, inset 0 1px 1px #ffffff59, 0 3px 14px #0006; font-size: 11px; line-height: 1.15; font-weight: 600; transition: transform var(--bouncy-t) var(--bouncy), box-shadow .2s; }
 .seat:hover { transform: scale(1.08); } .seat[aria-pressed="true"] { transform: scale(1.12); box-shadow: inset 0 0 0 3px #fff, 0 3px 14px #0006; } .seat[data-opens]::after { content: ""; position: absolute; inset: -5px; border: 2px solid color-mix(in srgb, var(--tint), transparent 30%); border-radius: 50%; }
 .hub { left: 50%; top: 50%; width: 104px; height: 104px; gap: 4px; background: #17171a; box-shadow: inset 0 0 0 3px var(--tint); font-size: 16px; font-weight: 650; }
-.ring-side .group { margin-bottom: 14px; } .ring-side { display: grid; } .ring-side .foot { text-align: center; }
+.ring-side .group { margin-bottom: 14px; } .ring-side { display: grid; scroll-margin-bottom: 110px; } .ring-side .foot { text-align: center; }
 .keys { max-width: 100%; padding: 7px 12px; border: 0; border-radius: 10px; background: var(--cell2); color: #fff; font: inherit; font-size: 14px; } .keys:hover { background: #3a3a3c; } .keys:focus { background: var(--blue); }
 
 /* Pages behind Settings */

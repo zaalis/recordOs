@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { api, type Ring } from './api';
 import { Symbol, toolGlyph } from './icons';
 import catalog from './ring-catalog.json';
@@ -16,6 +16,8 @@ export function RingEditor() {
   const [app, setApp] = useState<App>('blender');
   const [path, setPath] = useState<string[]>([]);
   const [chosen, setChosen] = useState<number | null>(null);
+  const side = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (chosen !== null) side.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [chosen]);
   const [recording, setRecording] = useState<string | null>(null);
   // The iPad may have edited the ring: read it again when the window comes back.
   useEffect(() => {
@@ -121,7 +123,7 @@ export function RingEditor() {
             <Symbol name={toolGlyph(item.label)} /><span>{item.label}</span></button>;
         })}
       </div>
-      <div className="ring-side">
+      <div className="ring-side" ref={side}>
         {seat ? <>
           <div className="group"><label className="row plain"><b>Nom</b><input className="field" aria-label={`Nom de ${seat.original}`} maxLength={24} defaultValue={seat.label} key={seat.id + seat.label} disabled={!seat.keys || !!seat.own?.use}
             onBlur={(event) => { const next = event.target.value.trim(); if (next && next !== seat.label && seat.keys) changeShortcut(seat.id, { label: next, keys: seat.keys }); else event.target.value = seat.label; }}
