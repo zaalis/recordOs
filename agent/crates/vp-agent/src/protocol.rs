@@ -262,4 +262,10 @@ pub enum ControlToAgent {
     /// The action ring as edited on the iPad.
     #[serde(rename = "ring.save")]
     RingSave(crate::ring::Ring),
+    /// The iPad's icon style, for the PC window.
+    #[serde(rename = "look.save")]
+    LookSave {
+        icons: crate::look::Icons,
+        tint: String,
+    },
 }

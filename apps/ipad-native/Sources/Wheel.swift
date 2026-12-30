@@ -839,7 +839,7 @@ struct WheelView: View {
         .padding(6)
         .frame(width: WheelGeometry.seat, height: WheelGeometry.seat)
         .foregroundStyle(.white)
-        .background(tint, in: Circle())
+        .background { SeatPlate(tint: tint) }
         .brightness(highlighted ? 0.12 : 0)
         .overlay(Circle().strokeBorder(Color.white.opacity(highlighted || current ? 1 : 0.14),
                                        lineWidth: highlighted || current ? 3 : 1))
@@ -852,6 +852,17 @@ struct WheelView: View {
         .scaleEffect(highlighted ? 1.14 : 1)
         .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
         .animation(.snappy(duration: 0.12), value: highlighted)
+    }
+}
+
+/// The colour of the application, lit from above.
+private struct SeatPlate: View {
+    let tint: Color
+    var body: some View {
+        ZStack {
+            Circle().fill(tint)
+            Circle().fill(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center))
+        }
     }
 }
 
@@ -1145,7 +1156,7 @@ struct RingSettings: View {
         .padding(6)
         .frame(width: node, height: node)
         .foregroundStyle(.white)
-        .background(app.tint, in: Circle())
+        .background { SeatPlate(tint: app.tint) }
         .overlay(Circle().strokeBorder(Color.white.opacity(open ? 1 : 0.14), lineWidth: open ? 3 : 1))
         .overlay {
             if item.opens != nil { Circle().stroke(app.tint.opacity(0.7), lineWidth: 2).padding(-5) }

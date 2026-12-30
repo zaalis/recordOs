@@ -1,9 +1,12 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { api, type Ring } from './api';
+import { Symbol, toolGlyph } from './icons';
 import catalog from './ring-catalog.json';
 
 type App = keyof typeof catalog;
 const APPS: [App, string][] = [['blender', 'Blender'], ['houdini', 'Houdini'], ['maya', 'Maya'], ['zbrush', 'ZBrush'], ['photoshop', 'Photoshop']];
+/** The colours of the ring on the iPad. */
+const TINTS: Record<App, string> = { blender: '#e87d0d', houdini: '#ff9500', maya: '#0d8ca3', zbrush: '#804a29', photoshop: '#1c6bc7' };
 const NAMES: Record<number, string> = { 8: 'Retour', 9: 'Tab', 13: 'Entrée', 16: 'Shift', 17: 'Ctrl', 18: 'Alt', 27: 'Échap', 32: 'Espace', 33: 'Page ↑', 34: 'Page ↓', 35: 'Fin', 36: 'Début', 37: '←', 38: '↑', 39: '→', 40: '↓', 46: 'Suppr', 110: 'Num .', 188: ',', 190: '.' };
 const keyName = (code: number) => NAMES[code] ?? (code >= 112 && code <= 123 ? `F${code - 111}` : code >= 96 && code <= 105 ? `Num ${code - 96}` : String.fromCharCode(code));
 const shortcutName = (keys?: number[]) => keys?.map(keyName).join(' + ') ?? 'Auto';
@@ -11,6 +14,8 @@ const shortcutName = (keys?: number[]) => keys?.map(keyName).join(' + ') ?? 'Aut
 export function RingEditor() {
   const [ring, setRing] = useState<Ring | null>(null);
   const [app, setApp] = useState<App>('blender');
+  const [path, setPath] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<number | null>(null);
   const [recording, setRecording] = useState<string | null>(null);
   // The iPad may have edited the ring: read it again when the window comes back.
   useEffect(() => {
@@ -89,50 +94,57 @@ export function RingEditor() {
     changeShortcut(id, { label, keys });
   };
 
-  return <div className="ring-editor">
-    <div className="ring-apps" role="tablist">{APPS.map(([id, name]) => <button key={id} role="tab" aria-selected={app === id} className={`ring-app ${id}`} onClick={() => { setApp(id); setRecording(null); }}>{name}</button>)}</div>
-    {app === 'houdini' && !snapshot && <button className="ring-keys" onClick={() => void api.enableHoudini()
+  const pages = catalog[app];
+  const page = pages.find((p) => p.id === path.at(-1)) ?? pages[0]!;
+  const seats = page.seats.map((seat, index) => {
+    const id = `${page.id}.${index}`, own = ring.items[id];
+    const keys: number[] | undefined = own?.keys ?? ('keys' in seat ? seat.keys as number[] : undefined);
+    // A seat that leads to another circle, unless the user put something else in it.
+    const opens = own ? undefined : pages.find((p) => p.title === seat.label && p.id !== page.id && !path.includes(p.id) && p !== pages[0])?.id;
+    return { id, own, keys, opens: 'section' in seat ? opens : undefined, label: own?.label ?? seat.label, original: seat.label };
+  });
+  const seat = chosen === null ? undefined : seats[chosen];
+  const leave = () => { setChosen(null); setRecording(null); setFeedback(''); };
+
+  return <div className="ring-editor" style={{ '--tint': TINTS[app] } as CSSProperties}>
+    <div className="ring-apps" role="tablist">{APPS.map(([id, name]) => <button key={id} type="button" role="tab" aria-selected={app === id} onClick={() => { setApp(id); setPath([]); leave(); }}>{name}</button>)}</div>
+    <div className="ring-stage">
+      <div className="ring" key={page.id}>
+        {path.length ? <button type="button" className="hub" aria-label="Retour" onClick={() => { setPath(path.slice(0, -1)); leave(); }}>
+          <svg viewBox="0 0 11 19" aria-hidden="true"><path d="m9 2-7.500 7.500L9 17" /></svg>{page.title}</button>
+          : <span className="hub">{APPS.find(([id]) => id === app)![1]}</span>}
+        {seats.map((item, index) => {
+          const angle = (index / seats.length) * 2 * Math.PI;
+          return <button type="button" className="seat" key={item.id} aria-pressed={chosen === index} data-opens={item.opens ? '' : undefined}
+            style={{ left: `calc(50% + ${Math.sin(angle) * 132}px)`, top: `calc(50% - ${Math.cos(angle) * 132}px)` }}
+            onClick={() => { leave(); if (item.opens) setPath([...path, item.opens]); else setChosen(index); }}>
+            <Symbol name={toolGlyph(item.label)} /><span>{item.label}</span></button>;
+        })}
+      </div>
+      <div className="ring-side">
+        {seat ? <>
+          <div className="group"><label className="row plain"><b>Nom</b><input className="field" aria-label={`Nom de ${seat.original}`} maxLength={24} defaultValue={seat.label} key={seat.id + seat.label} disabled={!seat.keys || !!seat.own?.use}
+            onBlur={(event) => { const next = event.target.value.trim(); if (next && next !== seat.label && seat.keys) changeShortcut(seat.id, { label: next, keys: seat.keys }); else event.target.value = seat.label; }}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+            <div className="row plain"><b>Raccourci</b>{seat.own?.use ? <span>Choisi sur l’iPad</span>
+              : <button type="button" className="keys" key={seat.id} aria-label={`Raccourci de ${seat.label}`} onClick={() => setRecording(seat.id)} onBlur={() => setRecording(null)} onKeyDown={(event) => record(event, seat.id, seat.label)}>
+                {recording === seat.id ? 'Appuyez…' : shortcutName(seat.keys)}</button>}</div></div>
+          {seat.own && <button type="button" className="quiet" onClick={() => changeShortcut(seat.id, null)}>Rétablir « {seat.original} »</button>}
+        </> : <p className="foot">Touchez un outil pour changer son raccourci.</p>}
+        {feedback && <p className="foot" role="status">{feedback}</p>}
+      </div>
+    </div>
+    {app === 'houdini' && !snapshot && <button type="button" className="quiet" onClick={() => void api.enableHoudini()
       .then(() => setFeedback('Connecteur activé. Redémarrez Houdini 22.'))
-      .catch(error => setFeedback(String(error)))}>Installer le connecteur Houdini 22</button>}
-    {feedback && <p role="status">{feedback}</p>}
-    {snapshot && <div className="ring-page">
-      <h4>{previous && previous !== snapshot.version ? previous + ' → ' : ''}{snapshot.version} · Transformations détectées</h4>
-      {changes.map(change => <div className="ring-seat" key={change.id}>
-        <span>{change.page} · {change.label}</span>
-        <button className="ring-keys" onClick={() => changeShortcut(change.id, change)}>
-          {shortcutName(change.before)} → {shortcutName(change.keys)} · Appliquer
-        </button>
-      </div>)}
-      {!changes.length && <span>Aucune modification proposée</span>}
-      {previous !== snapshot.version && <button className="ring-keys" onClick={() => {
-        localStorage.setItem('approved-version-' + app, snapshot.version);
-        setFeedback('Version mémorisée');
-      }}>Mémoriser cette version</button>}
+      .catch((error) => setFeedback(String(error)))}>Installer le connecteur Houdini 22</button>}
+    {snapshot && (changes.length > 0 || previous !== snapshot.version) && <div className="group">
+      <div className="row plain"><b>{previous && previous !== snapshot.version ? `${previous} → ` : ''}{snapshot.version}</b>
+        {previous !== snapshot.version && <button type="button" className="keys" onClick={() => {
+          localStorage.setItem('approved-version-' + app, snapshot.version);
+          setFeedback('Version mémorisée');
+        }}>Mémoriser cette version</button>}</div>
+      {changes.map((change) => <div className="row plain" key={change.id}><b>{change.page} · {change.label}</b>
+        <button type="button" className="keys" onClick={() => changeShortcut(change.id, change)}>{shortcutName(change.before)} → {shortcutName(change.keys)} · Appliquer</button></div>)}
     </div>}
-    {catalog[app].map((page) => <div className="ring-page" key={page.id}>
-      <h4>{page.title}</h4>
-      {page.seats.map((seat, index) => {
-        const id = `${page.id}.${index}`;
-        const own = ring.items[id];
-        // A seat the iPad replaced by another tool or sub-menu can only be restored here.
-        if (own?.use) return <div className="ring-seat" key={id}>
-          <input aria-label={`Nom de ${seat.label}`} value={own.label} disabled />
-          <button className="ring-keys" disabled>{seat.label} remplacé sur l’iPad</button>
-          <button className="ring-reset" aria-label={`Rétablir ${seat.label}`} onClick={() => changeShortcut(id, null)}>↺</button>
-        </div>;
-        if ('section' in seat && !own) return null;
-        const keys = own?.keys ?? ('keys' in seat ? seat.keys : undefined);
-        const label = own?.label ?? seat.label;
-        return <div className="ring-seat" key={id}>
-          <input aria-label={`Nom de ${seat.label}`} maxLength={24} defaultValue={label} key={label}
-            onBlur={(event) => { const next = event.target.value.trim(); if (next && next !== label && keys) changeShortcut(id, { label: next, keys }); else event.target.value = label; }}
-            disabled={!keys} />
-          <button className="ring-keys" aria-label={`Raccourci de ${label}`} onClick={() => setRecording(id)} onBlur={() => setRecording(null)} onKeyDown={(event) => record(event, id, label)}>
-            {recording === id ? 'Appuyez…' : shortcutName(keys)}
-          </button>
-          <button className="ring-reset" aria-label={`Rétablir ${seat.label}`} disabled={!own} onClick={() => changeShortcut(id, null)}>↺</button>
-        </div>;
-      })}
-    </div>)}
   </div>;
 }

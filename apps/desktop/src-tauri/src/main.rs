@@ -185,6 +185,11 @@ fn get_ring() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+fn get_look() -> Result<serde_json::Value, String> {
+    json(vp_agent::look::load())
+}
+
+#[tauri::command]
 fn set_ring(
     items: std::collections::BTreeMap<String, vp_agent::ring::Shortcut>,
 ) -> Result<serde_json::Value, String> {
@@ -277,6 +282,7 @@ fn main() {
             enable_houdini,
             get_ring,
             set_ring,
+            get_look,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Vision-Pro");

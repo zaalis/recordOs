@@ -11,6 +11,7 @@ pub mod discovery;
 pub mod events;
 pub mod identity;
 pub mod input;
+pub mod look;
 pub mod media;
 pub mod net;
 pub mod pairing;

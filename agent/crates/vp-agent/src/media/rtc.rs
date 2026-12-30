@@ -677,6 +677,12 @@ pub(crate) fn handle_control(state: &mut State, data: &[u8]) {
                 }
             }
         }
+        ControlToAgent::LookSave { icons, tint } => {
+            let look = crate::look::Look { icons, tint };
+            if crate::look::save_to(&crate::paths::data_dir(), &look).is_err() {
+                state.invalid_input += 1;
+            }
+        }
         ControlToAgent::AppCommand { command, value } => {
             // It changes what the application does: same rule as any other input.
             if !state.ctx.control_allowed.load(Ordering::Relaxed) {

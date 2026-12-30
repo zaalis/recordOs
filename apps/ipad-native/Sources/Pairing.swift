@@ -118,6 +118,31 @@ final class Nearby: NSObject, ObservableObject, NetServiceDelegate {
     }
 }
 
+/// The QR code of the PC, for when typing its code does not work.
+struct ScanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let result: (String?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            QRScanner { raw in
+                dismiss()
+                result(raw)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(24)
+            .navigationTitle(localized("Scannez le QR code du PC", "Scan the QR code on the PC"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(localized("Fermer", "Close")) { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
 struct QRScanner: UIViewControllerRepresentable {
     let result: (String?) -> Void
 
@@ -133,6 +158,7 @@ struct QRScanner: UIViewControllerRepresentable {
         var result: ((String?) -> Void)?
         private let capture = AVCaptureSession()
         private let queue = DispatchQueue(label: "vision.camera")
+        private var rotation: AVCaptureDevice.RotationCoordinator?
         private lazy var preview = AVCaptureVideoPreviewLayer(session: capture)
 
         override func viewDidAppear(_ animated: Bool) {
@@ -151,8 +177,9 @@ struct QRScanner: UIViewControllerRepresentable {
                 guard output.availableMetadataObjectTypes.contains(.qr) else { result?(nil); return }
                 output.metadataObjectTypes = [.qr]
                 preview.videoGravity = .resizeAspectFill
-                preview.frame = view.bounds
+                rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
                 view.layer.addSublayer(preview)
+                fit()
                 guard view.window != nil else { return }
                 queue.async { [capture] in capture.startRunning() }
             }
@@ -160,7 +187,15 @@ struct QRScanner: UIViewControllerRepresentable {
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
+            fit()
+        }
+
+        /// The picture stays upright however the iPad is held.
+        private func fit() {
             preview.frame = view.bounds
+            guard let angle = rotation?.videoRotationAngleForHorizonLevelPreview,
+                  let connection = preview.connection, connection.isVideoRotationAngleSupported(angle) else { return }
+            connection.videoRotationAngle = angle
         }
 
         override func viewDidDisappear(_ animated: Bool) {

@@ -16,7 +16,9 @@ struct VisionProApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: model.foreground()
+            case .active:
+                Look.shared.refresh()
+                model.foreground()
             case .background: model.background()
             default: break
             }
@@ -379,6 +381,8 @@ final class ClientModel: ObservableObject {
         case "app.context":
             appContext = AppContext(message: message)
         case "ring.config":
+            // The first message of a session: the PC listens from here on.
+            sendLook()
             if let document = RingDocument(message: message), let newer = WheelStore.merge(document) {
                 media?.link.command(newer.message)
             }
@@ -396,6 +400,16 @@ final class ClientModel: ObservableObject {
 
     /// An edit made on the iPad goes to the PC at once when a session is open.
     func sendRing() { media?.link.command(WheelStore.document().message) }
+
+    /// The window on the PC wears the icon style of this iPad.
+    func sendLook() { media?.link.command(Look.shared.message) }
+
+    /// All a running session shows: the creative application in front, and the milliseconds.
+    var live: String? {
+        guard inSession else { return nil }
+        let parts = [detected?.title, latency.map { "\($0) ms" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     /// Asks the PC for a new picture (or none) inside the running session.
     func restartVideo() {

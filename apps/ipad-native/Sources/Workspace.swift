@@ -32,7 +32,16 @@ private enum SettingRoute: Hashable, CaseIterable {
         case .ring: return "circle.grid.cross"
         case .pencil: return "applepencil"
         case .session: return "display"
-        case .latency: return "waveform.path.ecg"
+        case .latency: return "stopwatch"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .connection: return Color(hex: 0x30b14f)
+        case .ring: return Color(hex: 0xbf5af2)
+        case .pencil: return Color(hex: 0xff9f0a)
+        case .session: return Theme.blue
+        case .latency: return Color(hex: 0xff375f)
         }
     }
 }
@@ -44,6 +53,7 @@ struct Workspace: View {
     @State private var path: [SettingRoute] = []
     /// The remote screen can be left for the home screen while the session stays open.
     @State private var showingScreen = true
+    @Namespace private var lens
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,8 +61,7 @@ struct Workspace: View {
                 Backdrop()
                 switch page {
                 case .home:
-                    HomeView(paused: model.inSession && showingScreen,
-                             addComputer: { page = .pair },
+                    HomeView(addComputer: { page = .pair },
                              resume: { showingScreen = true },
                              open: { path = [$0] })
                 case .pair: PairView()
@@ -62,14 +71,15 @@ struct Workspace: View {
             .id(language)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingRoute.self) { route in
-                SubPage(route: route) { path = [] }
+                SubPage(route: route)
             }
         }
         .safeAreaInset(edge: .bottom) { tabs }
         .background(Color.black)
         .environment(\.locale, Locale(identifier: language))
-        .tint(.white)
+        .tint(Theme.blue)
         .onReceive(NotificationCenter.default.publisher(for: WheelStore.changed)) { _ in model.sendRing() }
+        .onReceive(NotificationCenter.default.publisher(for: Look.changed)) { _ in model.sendLook() }
         .onChange(of: model.pending) { _, value in if value != nil { path = []; page = .pair } }
         .onChange(of: model.inSession) { _, value in
             if value {
@@ -84,64 +94,60 @@ struct Workspace: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(Page.allCases, id: \.self) { item in
                 Button {
                     path = []
-                    page = item
+                    withAnimation(.snappy) { page = item }
                 } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: item.symbol).font(.title3)
-                        Text(item.title).font(.caption.weight(.medium))
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol).font(.title3.weight(.medium)).frame(height: 24)
+                        Text(item.title).font(.caption2.weight(.semibold))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .foregroundStyle(page == item ? Color.white : Theme.muted)
-                    .background(page == item ? Color.white.opacity(0.13) : .clear, in: Capsule())
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .foregroundStyle(page == item ? Color(hex: 0x4aa3ff) : .white)
+                    .background {
+                        if page == item {
+                            Capsule().fill(.white.opacity(0.11)).matchedGeometryEffect(id: "lens", in: lens)
+                        }
+                    }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(page == item ? .isSelected : [])
             }
         }
-        .padding(6).glass(Capsule()).frame(maxWidth: 420).padding(.horizontal).padding(.bottom, 8)
+        .padding(4).glass(Capsule()).frame(maxWidth: 360).padding(.horizontal).padding(.bottom, 8)
     }
 }
 
 private struct PageTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 40, weight: .bold)).tracking(-1)
+        Text(text).font(.largeTitle.bold())
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
 private struct SubPage: View {
     let route: SettingRoute
-    let back: () -> Void
 
     var body: some View {
         ZStack {
             Backdrop()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Button(action: back) {
-                        Image(systemName: "chevron.left").font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .surface(22)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(localized("Retour", "Back"))
-                    PageTitle(text: route.title)
-                    content
-                }
-                .frame(maxWidth: route == .ring ? 1100 : 820)
-                .frame(maxWidth: .infinity)
-                .padding(24)
+                VStack(spacing: 24) { content }
+                    .frame(maxWidth: route == .ring ? 1100 : 700)
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle(route.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 
     @ViewBuilder private var content: some View {
@@ -160,137 +166,96 @@ private struct SubPage: View {
 private struct HomeView: View {
     @EnvironmentObject private var model: ClientModel
     @EnvironmentObject private var cable: CableBridge
-    let paused: Bool
     let addComputer: () -> Void
     let resume: () -> Void
     let open: (SettingRoute) -> Void
-    private let columns = [GridItem(.adaptive(minimum: 300), spacing: 14)]
 
     var body: some View {
         ScrollView {
-            ZStack(alignment: .top) {
-                AsciiSky(paused: paused).frame(height: 500)
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("Vision Pro")
-                        .font(.system(size: 76, weight: .bold)).tracking(-3)
-                        .minimumScaleFactor(0.6).lineLimit(1)
-                        .shadow(color: .black, radius: 24)
-                        .frame(maxWidth: .infinity, minHeight: 280)
-                        .accessibilityAddTraits(.isHeader)
-                    if let error = model.error { errorCard(error) }
-                    connectionCard
-                    if !model.computers.isEmpty {
-                        heading(localized("Mes PC", "My PCs"))
-                        LazyVGrid(columns: columns, spacing: 14) {
-                            ForEach(model.computers) { computer($0) }
-                        }
-                    }
+            VStack(spacing: 24) {
+                hero
+                if let error = model.error { notice(error) }
+                Group_ {
+                    ForEach(model.computers) { computer($0) }
                     Button(action: addComputer) {
-                        Label(localized("Ajouter un PC", "Add a PC"), systemImage: "plus")
-                            .font(.headline).padding(.vertical, 6)
+                        SettingRow(title: localized("Ajouter un PC", "Add a PC"), symbol: "plus", color: Color(hex: 0x30b14f), last: true) { Chevron() }
                     }
-                    heading(localized("Outils", "Tools"))
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        tile(SettingRoute.ring.symbol, SettingRoute.ring.title) { open(.ring) }
-                        tile(SettingRoute.latency.symbol, SettingRoute.latency.title) { open(.latency) }
+                    .buttonStyle(RowButton())
+                }
+                Group_ {
+                    ForEach([SettingRoute.ring, .latency], id: \.self) { route in
+                        Button { open(route) } label: {
+                            SettingRow(title: route.title, symbol: route.symbol, color: route.color, last: route == .latency) { Chevron() }
+                        }
+                        .buttonStyle(RowButton())
                     }
                 }
-                .frame(maxWidth: 940)
-                .padding(24)
             }
+            .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
+            .padding(24)
         }
     }
 
-    private func heading(_ text: String) -> some View {
-        Text(text).font(.title2.bold()).padding(.top, 8)
-    }
-
-    private func tile(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 16) {
-                IconTile(symbol: symbol)
-                Text(title).font(.headline)
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
-            }
-            .card()
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// One card: what the cable or the session is doing, and the single action that goes with it.
-    private var connectionCard: some View {
+    /// What the cable or the session is doing, and the actions that go with it.
+    private var hero: some View {
         let connected = model.inSession
         let peer = cable.peer
         let paired = peer.map { pc in model.computers.contains { $0.id == pc.id } } ?? false
-        let name = connected || model.busy ? model.active?.name ?? peer?.name : peer?.name
         let state: String
         if connected { state = localized("Connecté", "Connected") }
         else if model.busy { state = localized("Connexion…", "Connecting…") }
         else if peer == nil { state = localized("En attente du PC", "Waiting for the PC") }
         else { state = paired ? localized("Prêt", "Ready") : localized("À jumeler", "Not paired yet") }
 
-        return HStack(spacing: 16) {
-            IconTile(symbol: connected && model.media?.cable == nil ? "wifi" : "cable.connector")
-            VStack(alignment: .leading, spacing: 4) {
-                Text(connected && model.media?.cable == nil ? "Wi‑Fi" : localized("Câble USB", "USB cable"))
-                    .font(.headline)
-                HStack(spacing: 5) {
-                    if let name { Text(name + " ·").foregroundStyle(Theme.muted) }
-                    Text(state).foregroundStyle(connected ? Theme.ok : Theme.muted)
+        return VStack(spacing: 0) {
+            Duo(connected: connected)
+            Text("Vision Pro").font(.system(size: 40, weight: .bold)).padding(.top, 26)
+                .accessibilityAddTraits(.isHeader)
+            Text(state).font(.title3).foregroundStyle(connected ? Theme.ok : Theme.muted)
+                .contentTransition(.opacity).padding(.top, 2)
+            HStack(spacing: 12) {
+                if connected {
+                    Button(localized("Écran", "Screen"), action: resume).buttonStyle(PrimaryButton())
+                    Button(localized("Déconnecter", "Disconnect")) { model.disconnect() }.buttonStyle(PrimaryButton(quiet: true))
+                } else if model.busy {
+                    Button(localized("Annuler", "Cancel")) { model.disconnect() }.buttonStyle(PrimaryButton(quiet: true))
+                } else if let peer {
+                    Button(paired ? localized("Se connecter", "Connect") : localized("Jumeler", "Pair")) {
+                        if paired { model.connect(peer) } else { addComputer() }
+                    }
+                    .buttonStyle(PrimaryButton())
                 }
-                .font(.subheadline)
-                .lineLimit(1)
             }
-            Spacer(minLength: 8)
-            if connected {
-                Button(action: resume) { Image(systemName: "rectangle.inset.filled").font(.title3).frame(width: 46, height: 46).surface(15) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(localized("Écran", "Screen"))
-                Button(localized("Déconnecter", "Disconnect")) { model.disconnect() }.buttonStyle(PrimaryButton())
-            } else if model.busy {
-                ProgressView()
-                Button(localized("Annuler", "Cancel")) { model.disconnect() }.buttonStyle(PrimaryButton())
-            } else if let peer {
-                Button(paired ? localized("Se connecter", "Connect") : localized("Jumeler", "Pair")) {
-                    if paired { model.connect(peer) } else { addComputer() }
-                }
-                .buttonStyle(PrimaryButton())
-            }
+            .padding(.top, 18)
         }
-        .card()
+        .padding(.vertical, 16)
+        .animation(.smooth, value: state)
     }
 
-    private func errorCard(_ text: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            Text(text)
-            Spacer()
-            Button { model.error = nil } label: { Image(systemName: "xmark") }
-                .accessibilityLabel(localized("Fermer", "Dismiss"))
+    private func notice(_ text: String) -> some View {
+        Group_ {
+            SettingRow(title: text, symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xff9f0a), last: true) {
+                Button { model.error = nil } label: { Image(systemName: "xmark").foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(localized("Fermer", "Dismiss"))
+            }
         }
-        .card()
     }
 
     private func computer(_ pc: PC) -> some View {
-        let onCable = cable.peer?.id == pc.id
         let connected = model.inSession && model.active?.id == pc.id
+        let state = connected ? model.live ?? localized("Connecté", "Connected")
+            : cable.peer?.id == pc.id ? localized("Câble USB", "USB cable") : localized("Wi‑Fi local", "Local Wi‑Fi")
         return Button { if connected { resume() } else { model.connect(pc) } } label: {
-            HStack(spacing: 16) {
-                IconTile(symbol: onCable ? "desktopcomputer" : "laptopcomputer")
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(pc.name).font(.headline)
-                    Text(connected ? localized("Connecté", "Connected")
-                         : onCable ? localized("Câble USB", "USB cable") : localized("Wi‑Fi local", "Local Wi‑Fi"))
-                        .font(.subheadline).foregroundStyle(connected ? Theme.ok : Theme.muted)
+            SettingRow(title: pc.name, symbol: "desktopcomputer", color: Theme.blue) {
+                HStack(spacing: 12) {
+                    Text(state).monospacedDigit().lineLimit(1).foregroundStyle(connected ? Theme.ok : Theme.muted)
+                    Chevron()
                 }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
             }
-            .card()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowButton())
         .disabled(model.busy)
         .contextMenu {
             Button(role: .destructive) { model.forget(pc) } label: {
@@ -306,69 +271,28 @@ struct PairView: View {
     @StateObject private var nearby = Nearby()
     @State private var selectedPC: PC?
     @State private var code = ""
+    @State private var scanning = false
+    @FocusState private var typing: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text(localized("Jumelage", "Pairing")).font(.system(size: 40, weight: .bold)).tracking(-1)
-                .frame(maxWidth: 820, alignment: .leading)
-                .padding(.horizontal, 24).padding(.top, 24)
-                .accessibilityAddTraits(.isHeader)
-            form
-        }
-    }
-
-    private var form: some View {
-        Form {
-            if let pc = selectedPC, !model.busy, model.active == nil, model.pending == nil {
-                Section {
-                    SecureField(localized("Code du PC", "PC code"), text: $code)
-                        .keyboardType(.numberPad)
-                        .onChange(of: code) { _, value in
-                            code = String(decoding: value.utf8.filter { (48...57).contains($0) }.prefix(6), as: UTF8.self)
-                        }
-                    Button(localized("Connecter", "Connect")) {
-                        let proof = PairProof(kind: .code, secret: code)
-                        code = ""
-                        model.connect(pc, proof: proof)
-                    }.disabled(code.count != 6)
-                    Button(localized("Choisir un autre PC", "Choose another PC"), role: .cancel) {
-                        selectedPC = nil
-                        code = ""
-                    }
-                } header: {
-                    Text(pc.name)
-                }
-            } else if let sas = model.pending, !sas.isEmpty {
-                Section {
-                    Text(sas).font(.largeTitle.monospacedDigit()).privacySensitive()
-                } header: {
-                    Text(localized("Comparez ce nombre avec le PC avant d’accepter sur le PC",
-                                   "Compare this number with the PC before approving on the PC"))
+        ScrollView {
+            VStack(spacing: 24) {
+                PageTitle(text: localized("Jumelage", "Pairing"))
+                if let error = model.error { Text(error).foregroundStyle(.red).multilineTextAlignment(.center) }
+                if model.busy {
+                    waiting
+                } else if let pc = selectedPC {
+                    entry(pc)
+                } else {
+                    list
                 }
             }
-            if model.busy {
-                ProgressView(model.pending == nil ? localized("Connexion au PC…", "Connecting to PC…") :
-                                                   localized("Autorisez la connexion sur le PC.", "Allow the connection on the PC."))
-                Button(localized("Annuler", "Cancel"), role: .cancel) { model.disconnect() }
-            } else if selectedPC == nil {
-                if let peer = cable.peer {
-                    Section(localized("Sur le câble USB", "On the USB cable")) {
-                        row(peer, symbol: "cable.connector")
-                    }
-                }
-                Section {
-                    if nearby.computers.isEmpty {
-                        ProgressView(localized("Recherche de PC…", "Searching for PCs…"))
-                    }
-                    ForEach(nearby.computers) { row($0, symbol: "wifi") }
-                } header: {
-                    Text(localized("PC sur le réseau local", "PCs on the local network"))
-                }
-            }
-            if let error = model.error { Text(error).foregroundStyle(.red) }
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+            .padding(24)
         }
-        .scrollContentBackground(.hidden)
-        .frame(maxWidth: 860)
+        .scrollDismissesKeyboard(.interactively)
+        .sheet(isPresented: $scanning) { ScanSheet { scanned($0) } }
         .onAppear { nearby.start() }
         .onDisappear {
             nearby.stop()
@@ -376,8 +300,78 @@ struct PairView: View {
         }
     }
 
-    private func row(_ pc: PC, symbol: String) -> some View {
+    private var waiting: some View {
+        VStack(spacing: 10) {
+            if let sas = model.pending, !sas.isEmpty {
+                Text(localized("Même nombre sur le PC ?", "Same number on the PC?")).foregroundStyle(Theme.muted)
+                Text(sas).font(.system(size: 64, weight: .semibold)).monospacedDigit().privacySensitive()
+            }
+            ProgressView().padding(8)
+            Text(model.pending == nil ? localized("Connexion au PC…", "Connecting to PC…")
+                 : localized("Autorisez la connexion sur le PC.", "Allow the connection on the PC.")).foregroundStyle(Theme.muted)
+            Button(localized("Annuler", "Cancel")) { model.disconnect() }
+                .buttonStyle(PrimaryButton(quiet: true)).padding(.top, 14)
+        }
+        .padding(.top, 40)
+    }
+
+    private func entry(_ pc: PC) -> some View {
+        VStack(spacing: 10) {
+            IconTile(symbol: "desktopcomputer", color: Theme.blue, size: 56)
+            Text(pc.name).font(.title3.weight(.semibold))
+            Text(localized("Code à saisir", "Enter the code")).foregroundStyle(Theme.muted).padding(.top, 14)
+            TextField("000000", text: $code)
+                .font(.system(size: 60, weight: .semibold)).monospacedDigit()
+                .multilineTextAlignment(.center)
+                .keyboardType(.numberPad)
+                .focused($typing)
+                .frame(maxWidth: 340)
+                .accessibilityLabel(localized("Code du PC", "PC code"))
+                .onChange(of: code) { _, value in
+                    code = String(decoding: value.utf8.filter { (48...57).contains($0) }.prefix(6), as: UTF8.self)
+                }
+            HStack(spacing: 12) {
+                Button(localized("Annuler", "Cancel")) {
+                    selectedPC = nil
+                    code = ""
+                }
+                .buttonStyle(PrimaryButton(quiet: true))
+                Button(localized("Connecter", "Connect")) {
+                    let proof = PairProof(kind: .code, secret: code)
+                    code = ""
+                    model.connect(pc, proof: proof)
+                }
+                .buttonStyle(PrimaryButton())
+                .disabled(code.count != 6)
+            }
+            .padding(.top, 14)
+            Button(localized("Le code ne marche pas ?", "Code not working?")) {
+                typing = false
+                scanning = true
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.35))
+            .frame(minHeight: 44)
+            .padding(.top, 6)
+        }
+        .padding(.top, 10)
+        .onAppear { typing = true }
+    }
+
+    private var list: some View {
+        let others = nearby.computers.filter { $0.id != cable.peer?.id }
+        return Group_ {
+            if let peer = cable.peer { row(peer, symbol: "cable.connector", state: localized("Câble USB", "USB cable")) }
+            ForEach(others) { row($0, symbol: "wifi", state: localized("Wi‑Fi local", "Local Wi‑Fi")) }
+            SettingRow(title: localized("Recherche de PC…", "Searching for PCs…"), last: true) { ProgressView() }
+                .foregroundStyle(Theme.muted)
+        }
+    }
+
+    private func row(_ pc: PC, symbol: String, state: String) -> some View {
         Button {
+            model.error = nil
             if model.computers.contains(where: { $0.id == pc.id }) {
                 model.connect(pc)
             } else {
@@ -385,11 +379,27 @@ struct PairView: View {
                 code = ""
             }
         } label: {
-            Label(pc.name, systemImage: symbol)
+            SettingRow(title: pc.name, symbol: symbol, color: Color(hex: 0x30b14f)) {
+                HStack(spacing: 12) {
+                    Text(state).foregroundStyle(Theme.muted)
+                    Chevron()
+                }
+            }
         }
+        .buttonStyle(RowButton())
+    }
+
+    /// The QR code names a PC by its key: only one that is really here, with that key, is opened.
+    private func scanned(_ raw: String?) {
+        let known = [selectedPC, cable.peer].compactMap { $0 } + nearby.computers
+        guard let raw, let link = try? PairLink(raw), let pc = known.first(where: { $0.fingerprint == link.fingerprint }) else {
+            model.report(SignalError("qr"))
+            return
+        }
+        code = ""
+        model.connect(pc, proof: PairProof(kind: .qr, secret: link.token))
     }
 }
-
 
 // MARK: Settings
 
@@ -398,28 +408,48 @@ private struct Group_<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(spacing: 0) { content }.frame(maxWidth: .infinity).surface()
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }
 
 private struct SettingRow<Trailing: View>: View {
     let title: String
     var symbol: String? = nil
+    var color = Color(hex: 0x7c7c82)
     var last = false
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                if let symbol { IconTile(symbol: symbol, size: 40) }
-                Text(title)
-                Spacer(minLength: 12)
-                trailing
-            }
-            .padding(.horizontal, 18)
-            .frame(minHeight: 68)
-            .contentShape(Rectangle())
-            if !last { Divider().overlay(Color.white.opacity(0.06)) }
+        HStack(spacing: 14) {
+            if let symbol { IconTile(symbol: symbol, color: color) }
+            Text(title)
+            Spacer(minLength: 12)
+            trailing
         }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if !last {
+                Rectangle().fill(Color(hex: 0x545458).opacity(0.6)).frame(height: 0.5)
+                    .padding(.leading, symbol == nil ? 18 : 66).padding(.trailing, 18)
+            }
+        }
+    }
+}
+
+private struct Chevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.3))
+    }
+}
+
+/// A row lights up under the finger, as in Settings.
+private struct RowButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color(hex: 0x3a3a3c) : .clear)
+            .animation(configuration.isPressed ? nil : .easeOut(duration: 0.35), value: configuration.isPressed)
     }
 }
 
@@ -463,30 +493,51 @@ private struct SwitchRow: View {
 private struct SettingsView: View {
     @EnvironmentObject private var model: ClientModel
     @AppStorage("language") private var language = "fr"
+    @ObservedObject private var look = Look.shared
     let open: (SettingRoute) -> Void
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            VStack(spacing: 24) {
                 PageTitle(text: localized("Réglages", "Settings"))
                 Group_ {
                     ForEach(SettingRoute.allCases, id: \.self) { route in
                         Button { open(route) } label: {
-                            SettingRow(title: route.title, symbol: route.symbol, last: route == SettingRoute.allCases.last) {
-                                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
-                            }
+                            SettingRow(title: route.title, symbol: route.symbol, color: route.color, last: route == SettingRoute.allCases.last) { Chevron() }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(RowButton())
                     }
                 }
                 Group_ {
+                    ChoiceRow(title: localized("Style des icônes", "Icon style"), symbol: "paintpalette.fill",
+                              selection: $look.style, options: IconStyle.allCases.map { ($0, $0.title) })
+                    if look.style == .tint {
+                        SettingRow(title: localized("Teinte", "Tint")) { swatches }
+                    }
                     ChoiceRow(title: localized("Langue", "Language"), symbol: "globe", last: true,
                               selection: $language, options: Translations.languages)
                 }
             }
-            .frame(maxWidth: 820)
+            .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
             .padding(24)
+            .animation(.smooth, value: look.style)
+        }
+    }
+
+    private var swatches: some View {
+        HStack(spacing: 4) {
+            ForEach(Look.tints, id: \.self) { tint in
+                Button { look.tint = tint } label: {
+                    Circle().fill(Color(hex: tint)).frame(width: 26, height: 26)
+                        .overlay { if look.tint == tint { Circle().stroke(.white, lineWidth: 2).padding(-4) } }
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(format: "#%06x", tint))
+                .accessibilityAddTraits(look.tint == tint ? .isSelected : [])
+            }
         }
     }
 }
@@ -583,39 +634,28 @@ private struct SessionSettings: View {
     }
 }
 
-/// Round-trip times measured on the running session, once a second.
+/// Milliseconds measured on the running session, once a second.
 private struct LatencyView: View {
     @EnvironmentObject private var model: ClientModel
 
     var body: some View {
         let recent = Array(model.samples.suffix(60))
-        let jitter = recent.count > 1
-            ? zip(recent.dropFirst(), recent).reduce(0) { $0 + abs($1.0 - $1.1) } / (recent.count - 1) : nil
-        VStack(spacing: 14) {
-            HStack(spacing: 14) {
-                IconTile(symbol: "waveform.path.ecg")
-                Text(model.active?.name ?? "—").font(.headline)
-                Spacer()
-                Text(model.inSession ? localized("En direct", "Live") : localized("Hors connexion", "Offline"))
-                    .font(.subheadline).foregroundStyle(model.inSession ? Theme.ok : Theme.muted)
-            }
-            .card()
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
+        VStack(spacing: 24) {
+            Group_ {
                 stat(localized("Actuel", "Current"), model.latency.map { "\($0) ms" } ?? "—")
-                stat(localized("Médiane", "Median"), model.percentile(0.5))
-                stat(localized("95ᵉ percentile", "95th percentile"), model.percentile(0.95))
-                stat(localized("Gigue", "Jitter"), jitter.map { "\($0) ms" } ?? "—")
+                stat(localized("Médiane", "Median"), model.percentile(0.5), last: true)
             }
             GeometryReader { proxy in
-                let top = CGFloat(max(30, recent.max() ?? 0))
+                let top = CGFloat(max(20, recent.max() ?? 0))
                 HStack(alignment: .bottom, spacing: 3) {
                     ForEach(0..<60, id: \.self) { index in
                         let offset = index - (60 - recent.count)
                         let value = offset >= 0 ? CGFloat(recent[offset]) : 0
                         Capsule()
-                            .fill(LinearGradient(colors: [.white, Color(white: 0.3)], startPoint: .top, endPoint: .bottom))
+                            .fill(LinearGradient(colors: [Color(hex: 0xff375f), Color(hex: 0xff375f).opacity(0.4)],
+                                                 startPoint: .top, endPoint: .bottom))
                             .frame(maxWidth: .infinity)
-                            .frame(height: max(2, proxy.size.height * value / top))
+                            .frame(height: max(3, proxy.size.height * value / top))
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -626,13 +666,8 @@ private struct LatencyView: View {
         }
     }
 
-    private func stat(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(Theme.muted)
-            Text(value).font(.system(size: 30, weight: .semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.6)
-        }
-        .card()
+    private func stat(_ title: String, _ value: String, last: Bool = false) -> some View {
+        SettingRow(title: title, last: last) { Text(value).monospacedDigit().foregroundStyle(Theme.muted) }
     }
 }
 
@@ -741,21 +776,21 @@ private struct SessionView: View {
         }
     }
 
-    private var status: some View {
-        HStack(spacing: 8) {
-            Image(systemName: session.cable == nil ? "wifi" : "cable.connector")
-            Text(session.cable == nil ? "Wi‑Fi" : localized("Câble USB", "USB cable"))
-            if controller.app != .other {
-                Text(controller.app.title).foregroundStyle(controller.app.tint)
+    /// The application in front and the milliseconds, nothing else.
+    @ViewBuilder private var status: some View {
+        if shown, controller.app != .other || model.latency != nil {
+            HStack(spacing: 8) {
+                if controller.app != .other {
+                    Text(controller.app.title).foregroundStyle(controller.app.tint)
+                }
+                if let latency = model.latency { Text("\(latency) ms").monospacedDigit() }
             }
-            if let latency = model.latency { Text("RTT \(latency) ms · P50 \(model.percentile(0.5)) · P95 \(model.percentile(0.95))").monospacedDigit().foregroundStyle(.secondary) }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .glass(Capsule())
+            .padding(.top, 8)
+            .allowsHitTesting(false)
         }
-        .font(.footnote.weight(.semibold))
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .glass(Capsule())
-        .padding(.top, 8)
-        .opacity(shown ? 1 : 0)
-        .allowsHitTesting(false)
     }
 
     private var toolbar: some View {
