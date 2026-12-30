@@ -210,7 +210,7 @@ private struct HomeView: View {
 
         return VStack(spacing: 0) {
             Duo(connected: connected)
-            Text("Vision Pro").font(.system(size: 40, weight: .bold)).padding(.top, 26)
+            Text("Record OS").font(.system(size: 40, weight: .bold)).padding(.top, 26)
                 .accessibilityAddTraits(.isHeader)
             Text(state).font(.title3).foregroundStyle(connected ? Theme.ok : Theme.muted)
                 .contentTransition(.opacity).padding(.top, 2)

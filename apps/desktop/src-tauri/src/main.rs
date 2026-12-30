@@ -126,7 +126,7 @@ fn unlock_sources(agent: tauri::State<'_, SharedAgent>) {
     agent.unlock_sources();
 }
 
-/// Asks Windows (UAC) to treat a tablet's cable network as private and allow Vision-Pro on it.
+/// Asks Windows (UAC) to treat a tablet's cable network as private and allow Record OS on it.
 #[tauri::command]
 async fn allow_usb_link(agent: tauri::State<'_, SharedAgent>, id: String) -> Result<(), String> {
     let agent = agent.inner().clone();
@@ -240,7 +240,7 @@ fn main() {
             let agent = Arc::new(Agent::new(vp_agent::platform::media_engine())?);
             if agent.settings().advanced.start_service_on_launch {
                 if let Err(error) = agent.start_service() {
-                    eprintln!("Vision-Pro service did not start: {error}");
+                    eprintln!("Record OS service did not start: {error}");
                 }
             }
             let mut events = agent.subscribe();
@@ -285,7 +285,7 @@ fn main() {
             get_look,
         ])
         .build(tauri::generate_context!())
-        .expect("failed to build Vision-Pro");
+        .expect("failed to build Record OS");
 
     app.run(|handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {

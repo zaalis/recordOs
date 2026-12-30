@@ -312,7 +312,7 @@ impl Agent {
                 self.core.audit.record(
                     Severity::Info,
                     "service.started",
-                    "Vision-Pro service started.",
+                    "Record OS service started.",
                 );
                 let _ = self.core.events.send(AgentEvent::ServiceChanged {
                     running: true,
@@ -351,7 +351,7 @@ impl Agent {
             self.core.audit.record(
                 Severity::Info,
                 "service.stopped",
-                "Vision-Pro service stopped.",
+                "Record OS service stopped.",
             );
             let _ = self.core.events.send(AgentEvent::ServiceChanged {
                 running: false,
@@ -425,7 +425,7 @@ impl Agent {
         Some(connected)
     }
 
-    /// Makes the cable network private and allows Vision-Pro on it (asks for UAC consent).
+    /// Makes the cable network private and allows Record OS on it (asks for UAC consent).
     pub fn allow_usb_link(&self, id: &str) -> anyhow::Result<()> {
         let link = self
             .core
@@ -441,7 +441,7 @@ impl Agent {
             Severity::Notice,
             "usb.network-allowed",
             format!(
-                "La liaison USB « {} » est désormais un réseau privé autorisé pour Vision-Pro.",
+                "La liaison USB « {} » est désormais un réseau privé autorisé pour Record OS.",
                 link.alias
             ),
         );
@@ -457,7 +457,7 @@ impl Agent {
     pub fn open_connect_window(&self, refresh: bool) -> anyhow::Result<ConnectInfo> {
         anyhow::ensure!(
             self.is_running(),
-            "Start Vision-Pro before connecting a device."
+            "Start Record OS before connecting a device."
         );
         let window = if refresh {
             self.core.pairing.refresh_window()

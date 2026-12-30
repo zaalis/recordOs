@@ -138,12 +138,12 @@ function Home({ status, devices, attempt, pair, line, open }: { status: AgentSta
   const link = status.usb.links.find((l) => linkState(l).action);
   const paired = devices.some((d) => d.status === 'trusted');
   const plugged = status.cable.ready > 0 || status.cable.devices > 0;
-  const idle = !status.running ? 'Arrêté' : !paired ? 'Jumelez votre iPad' : status.cable.ready > 0 ? 'Prêt' : plugged ? 'Ouvrez Vision-Pro sur l’iPad' : 'Branchez l’iPad avec son câble';
+  const idle = !status.running ? 'Arrêté' : !paired ? 'Jumelez votre iPad' : status.cable.ready > 0 ? 'Prêt' : plugged ? 'Ouvrez Record OS sur l’iPad' : 'Branchez l’iPad avec son câble';
   const cable = session ? live(session) : !status.usb.enabled ? 'Désactivé' : plugged ? 'iPad branché' : 'Aucun iPad';
   return <>
     <div className="hero" data-on={session ? '' : undefined}>
       <div className="duo" aria-hidden="true"><div className="pc"><div className="wall" /></div><div className="pad"><div className="wall" /></div></div>
-      <h1>Vision Pro</h1>
+      <h1>Record OS</h1>
       <div className="status" aria-live="polite"><span className="idle" aria-hidden={!!session}>{idle}</span><span className="live" aria-hidden={!session}>Connecté</span></div>
       {session ? <Button onClick={() => void attempt(api.emergency)}>Déconnecter</Button>
         : !status.running ? <Button variant="primary" onClick={() => void attempt(() => api.service(true))}>Démarrer</Button>
@@ -203,7 +203,7 @@ function Pairing({ status, start }: { status: AgentStatus; start: () => Promise<
   return <>
     <h1>Jumelage</h1>
     {error && <Notice text={error} />}
-    {!status.running ? <Notice text="Vision-Pro est arrêté."><Button size="sm" variant="primary" onClick={() => void start()}>Démarrer</Button></Notice>
+    {!status.running ? <Notice text="Record OS est arrêté."><Button size="sm" variant="primary" onClick={() => void start()}>Démarrer</Button></Notice>
       : info && <section className="pairing">
         <p>Code à saisir sur l’iPad</p>
         <div className="code" key={digits} role="text" aria-label={info.code}>{[...digits].map((digit, index) => <i key={index} style={{ animationDelay: `${index * 28}ms` }}>{digit}</i>)}</div>

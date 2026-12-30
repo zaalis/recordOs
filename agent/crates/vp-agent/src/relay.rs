@@ -406,7 +406,7 @@ fn describe_connect_error(error: &anyhow::Error) -> String {
     } else if text.contains("délai") {
         "Le relais ne répond pas.".into()
     } else if text.contains("404") || text.contains("HTTP error") {
-        "Cette adresse n’est pas un relais Vision-Pro.".into()
+        "Cette adresse n’est pas un relais Record OS.".into()
     } else {
         "Impossible de joindre le relais.".into()
     }
@@ -494,7 +494,7 @@ async fn session(
         .as_str()
         .and_then(|n| from_b64u(n, Some(32)))
         .filter(|_| challenge["t"] == "challenge")
-        .ok_or_else(|| "Cette adresse n’est pas un relais Vision-Pro compatible.".to_string())?;
+        .ok_or_else(|| "Cette adresse n’est pas un relais Record OS compatible.".to_string())?;
     let identity = core.identity.read().clone();
     let mut register = json!({
         "t": "register",

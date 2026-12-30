@@ -188,7 +188,7 @@ enum Translations {
     Empreinte du PC ou de l’autorité invalide.|Huella del PC o de la autoridad no válida.|Ungültiger Fingerabdruck.
     Trousseau indisponible.|Llavero no disponible.|Schlüsselbund nicht verfügbar.
     Connexion impossible. Vérifiez le réseau et le certificat.|No se puede conectar. Revisa la red y el certificado.|Keine Verbindung. Netz und Zertifikat prüfen.
-    Liaison par câble indisponible. Ouvrez Vision-Pro sur le PC et rebranchez le câble.|Cable no disponible. Abre Vision-Pro en el PC y vuelve a enchufarlo.|Kabel nicht verfügbar. Vision-Pro am PC öffnen und neu einstecken.
+    Liaison par câble indisponible. Ouvrez Record OS sur le PC et rebranchez le câble.|Cable no disponible. Abre Record OS en el PC y vuelve a enchufarlo.|Kabel nicht verfügbar. Record OS am PC öffnen und neu einstecken.
     Vidéo indisponible.|Vídeo no disponible.|Video nicht verfügbar.
     Données du protocole invalides.|Datos de protocolo no válidos.|Ungültige Protokolldaten.
     Échec de l’authentification.|Error de autenticación.|Authentifizierung fehlgeschlagen.

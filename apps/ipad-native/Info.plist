@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Vision-Pro recherche les PC à proximité et se connecte au PC Windows que vous choisissez.</string>
+    <string>Record OS recherche les PC à proximité et se connecte au PC Windows que vous choisissez.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_vision-pro._tcp</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>Vision-Pro utilise la caméra pour scanner le QR de jumelage affiché sur votre PC.</string>
+    <string>Record OS utilise la caméra pour scanner le QR de jumelage affiché sur votre PC.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

@@ -43,7 +43,7 @@ export function ConnectionOverlay() {
         <h2>{title}</h2>
         {pairing && state.sas ? (
           <>
-            <p>Verify that this code matches the one shown by Vision-Pro on Windows, then approve the request there.</p>
+            <p>Verify that this code matches the one shown by Record OS on Windows, then approve the request there.</p>
             <div className="sas" aria-label={`Security code ${state.sas}`}>{state.sas}</div>
           </>
         ) : (

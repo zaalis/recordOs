@@ -343,7 +343,7 @@ final class Signaling: @unchecked Sendable {
         let mode: Transcript.Mode = proof == nil ? .auth : .pair
         try await plain(["t": "init", "v": 1, "mode": mode.rawValue, "clientEph": client.base64URL,
                          "nC": nonce.base64URL, "deviceId": device, "devicePub": pub.base64URL,
-                         "deviceName": "Vision-Pro iOS", "deviceKind": "ipad"])
+                         "deviceName": "iPad", "deviceKind": "ipad"])
         let reveal = try await receive()
         let server = try reveal.bytes("serverEph", 65)
         let serverNonce = try reveal.bytes("nS", 32)
@@ -352,7 +352,7 @@ final class Signaling: @unchecked Sendable {
         }
         let hash = try Transcript(agentId: pc.agentID, agentPub: agent, commit: commit, mode: mode,
                                   clientEph: client, clientNonce: nonce, deviceId: device, devicePub: pub,
-                                  deviceName: "Vision-Pro iOS", deviceKind: "ipad",
+                                  deviceName: "iPad", deviceKind: "ipad",
                                   serverEph: server, serverNonce: serverNonce).digest()
         guard Identity.verify(try reveal.bytes("sig", 64), transcript: hash, role: .agent, publicKey: agent)
         else { throw SignalError("bad_signature") }

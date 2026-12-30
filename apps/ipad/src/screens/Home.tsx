@@ -144,7 +144,7 @@ export function Home() {
       <div className="ambient" />
       <div className="page-inner">
         <header className="topbar">
-          <span className="wordmark">Vision-Pro</span>
+          <span className="wordmark">Record OS</span>
           <IconButton icon="gear" label="Settings" onClick={() => setSheet('settings')} />
         </header>
 
@@ -165,7 +165,7 @@ export function Home() {
             <Icon name="computer" size={34} />
             <h3>No computers found</h3>
             <p style={{ margin: '0 auto', maxWidth: 420, lineHeight: 1.5 }}>
-              Open Vision-Pro on your Windows PC and choose Connect Device, then scan the QR code with this iPad.
+              Open Record OS on your Windows PC and choose Connect Device, then scan the QR code with this iPad.
             </p>
           </div>
         ) : (
@@ -243,7 +243,7 @@ export function Home() {
           <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <Icon name="lock" size={15} /> End-to-end encrypted connection
           </span>
-          <span>Vision-Pro {agent?.version ?? ''}</span>
+          <span>Record OS {agent?.version ?? ''}</span>
         </footer>
       </div>
 

@@ -18,7 +18,7 @@ export function Welcome() {
       <div className="ambient" />
       <div className="page-inner welcome">
         <header className="topbar">
-          <span className="wordmark">Vision-Pro</span>
+          <span className="wordmark">Record OS</span>
           <Button variant="ghost" size="sm" onClick={() => setAccount('signin')}>
             Sign in
           </Button>

@@ -137,11 +137,11 @@ const ERROR_TEXT: Record<string, string> = {
   agent_mismatch: 'L’identité du PC ne correspond pas. La connexion a été arrêtée pour votre sécurité.',
   bad_signature: 'Le contrôle de sécurité a échoué. La connexion a été arrêtée.',
   commit_mismatch: 'Le contrôle de sécurité a échoué. La connexion a été arrêtée.',
-  version: 'Mettez à jour Vision-Pro sur le PC ou l’iPad.',
+  version: 'Mettez à jour Record OS sur le PC ou l’iPad.',
   not_local: 'Ce PC accepte uniquement les appareils du même réseau.',
   protocol: 'La connexion a été interrompue.',
-  unreachable: 'Le PC ne répond pas. Vérifiez que Vision-Pro est ouvert sur le PC (ou que le câble USB et le Partage de connexion sont actifs), puis réessayez.',
-  offline: 'Ce PC n’est pas joignable par Internet. Vérifiez que Vision-Pro est ouvert et que l’accès à distance est activé sur le PC.',
+  unreachable: 'Le PC ne répond pas. Vérifiez que Record OS est ouvert sur le PC (ou que le câble USB et le Partage de connexion sont actifs), puis réessayez.',
+  offline: 'Ce PC n’est pas joignable par Internet. Vérifiez que Record OS est ouvert et que l’accès à distance est activé sur le PC.',
 };
 
 export function describeError(code: string): string {

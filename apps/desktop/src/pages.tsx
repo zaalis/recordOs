@@ -34,18 +34,18 @@ export function cableState(status: AgentStatus): { tone: 'green' | 'orange' | 'i
   if (live) return { tone: 'green', title: live.deviceName, text: '', badge: 'En direct' };
   if (!cable.service) return { tone: 'orange', title: 'Service USB d’Apple absent', text: 'Installez « Appareils Apple » depuis le Microsoft Store, puis rebranchez l’iPad. Le Wi-Fi local reste disponible.', badge: 'Action requise' };
   if (cable.ready > 0) return { tone: 'green', title: 'iPad prêt par câble', text: '', badge: 'Prêt' };
-  if (cable.devices > 0) return { tone: 'orange', title: 'iPad branché', text: 'Ouvrez Vision-Pro sur l’iPad et touchez « Se fier » si iPadOS le demande.', badge: 'En attente' };
+  if (cable.devices > 0) return { tone: 'orange', title: 'iPad branché', text: 'Ouvrez Record OS sur l’iPad et touchez « Se fier » si iPadOS le demande.', badge: 'En attente' };
   return { tone: 'idle', title: 'Aucun iPad branché', text: '', badge: 'Wi-Fi' };
 }
 
 /** What the user must do on the tablet so that its cable carries the stream. */
 export function usbHint(device: UsbTablet): string {
   if (device.kind === 'android') return 'Sur la tablette : Réglages → Connexions → Point d’accès mobile et modem → activez « Modem USB ».';
-  return 'Ouvrez Vision-Pro sur l’appareil Apple : le câble suffit, sans partage de connexion.';
+  return 'Ouvrez Record OS sur l’appareil Apple : le câble suffit, sans partage de connexion.';
 }
 
 export function linkState(link: UsbLink): { tone: 'green' | 'orange'; text: string; action?: string } {
-  if (link.firewall === 'blocked') return { tone: 'orange', text: `Windows bloque Vision-Pro sur ce réseau ${link.network === 'public' ? '« Public »' : ''}`.trim(), action: 'Autoriser' };
+  if (link.firewall === 'blocked') return { tone: 'orange', text: `Windows bloque Record OS sur ce réseau ${link.network === 'public' ? '« Public »' : ''}`.trim(), action: 'Autoriser' };
   if (link.internet) return { tone: 'orange', text: 'Internet du PC passe par les données mobiles de la tablette', action: 'Corriger' };
   return { tone: 'green', text: 'Liaison directe par câble' };
 }
@@ -94,9 +94,9 @@ export function NetworkPage({ status, settings, save, onAllowUsb }: PageProps & 
     <Group title="Discovery"><Row title="Advertise this PC nearby" accessory={<Switch label="Advertise this PC nearby" checked={network.advertiseMdns} onChange={(advertiseMdns) => patch({ advertiseMdns })} />} /><Row title="Allow nearby pairing requests" accessory={<Switch label="Allow nearby pairing" checked={network.allowNearbyPairing} onChange={(allowNearbyPairing) => patch({ allowNearbyPairing })} />} /><NumberSetting label="Secure local port" suffix="TCP" value={network.httpsPort} min={1024} max={65535} onChange={(httpsPort) => patch({ httpsPort })} /></Group></SettingsCard>;
 }
 
-export function AdvancedPage({ settings, save }: PageProps) { const advanced = settings.advanced; const patch = (value: Partial<Settings['advanced']>) => void save({ ...settings, advanced: { ...advanced, ...value } }); return <SettingsCard><Group title="Startup"><Row title="Start service with Vision-Pro" accessory={<Switch label="Start service on launch" checked={advanced.startServiceOnLaunch} onChange={(startServiceOnLaunch) => patch({ startServiceOnLaunch })} />} /><Row title="Launch at Windows sign-in" accessory={<Switch label="Launch at sign-in" checked={advanced.launchAtLogin} onChange={(launchAtLogin) => patch({ launchAtLogin })} />} /></Group><Group title="Diagnostics"><Row title="Verbose local logging" accessory={<Switch label="Verbose local logging" checked={advanced.verboseLogging} onChange={(verboseLogging) => patch({ verboseLogging })} />} /><Row title="Developer loopback endpoint" accessory={<Switch label="Developer loopback" checked={advanced.developerLoopback} onChange={(developerLoopback) => patch({ developerLoopback })} />} /></Group></SettingsCard>; }
+export function AdvancedPage({ settings, save }: PageProps) { const advanced = settings.advanced; const patch = (value: Partial<Settings['advanced']>) => void save({ ...settings, advanced: { ...advanced, ...value } }); return <SettingsCard><Group title="Startup"><Row title="Start service with Record OS" accessory={<Switch label="Start service on launch" checked={advanced.startServiceOnLaunch} onChange={(startServiceOnLaunch) => patch({ startServiceOnLaunch })} />} /><Row title="Launch at Windows sign-in" accessory={<Switch label="Launch at sign-in" checked={advanced.launchAtLogin} onChange={(launchAtLogin) => patch({ launchAtLogin })} />} /></Group><Group title="Diagnostics"><Row title="Verbose local logging" accessory={<Switch label="Verbose local logging" checked={advanced.verboseLogging} onChange={(verboseLogging) => patch({ verboseLogging })} />} /><Row title="Developer loopback endpoint" accessory={<Switch label="Developer loopback" checked={advanced.developerLoopback} onChange={(developerLoopback) => patch({ developerLoopback })} />} /></Group></SettingsCard>; }
 
-export function About({ status }: { status: AgentStatus }) { return <SettingsCard><Group title="Vision-Pro"><Row title="Version" value={status.version} /></Group><Group title="This PC"><Row title="Agent ID" value={<span className="mono">{status.agentId}</span>} /><Row title="Identity fingerprint" value={<span className="mono">{status.fingerprint}</span>} /><Row title="Local hostname" value={status.hostname} /></Group></SettingsCard>; }
+export function About({ status }: { status: AgentStatus }) { return <SettingsCard><Group title="Record OS"><Row title="Version" value={status.version} /></Group><Group title="This PC"><Row title="Agent ID" value={<span className="mono">{status.agentId}</span>} /><Row title="Identity fingerprint" value={<span className="mono">{status.fingerprint}</span>} /><Row title="Local hostname" value={status.hostname} /></Group></SettingsCard>; }
 
 export function SettingsCard({ children }: { children: ReactNode }) { return <section className="settings-layout"><div className="settings-body">{children}</div></section>; }
 function SettingSegment({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (value: string) => void }) { return <div className="setting-segment"><span>{label}</span><Segmented value={value} options={options.map(([v, l]) => ({ value: v, label: l }))} onChange={onChange} ariaLabel={label} /></div>; }

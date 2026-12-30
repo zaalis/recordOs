@@ -23,7 +23,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.zaalis.visionpro.native
         INFOPLIST_FILE: Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Vision-Pro
+        INFOPLIST_KEY_CFBundleDisplayName: Record OS
         CURRENT_PROJECT_VERSION: "10"
         MARKETING_VERSION: "0.9.0"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

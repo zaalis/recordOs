@@ -32,7 +32,7 @@ export function ScanSheet({ open, onClose }: { open: boolean; onClose: () => voi
       // iPadOS install this PC's local certificate before opening its HTTPS app.
       const isLocalBootstrap = url.protocol === 'http:' && url.port === '47801' && (url.pathname === '/' || url.pathname === '');
       if (!link || (!isSecureApp && !isLocalBootstrap)) {
-        setError('Ce code QR n’est pas un code d’association Vision-Pro valide. Ouvrez « Connecter un appareil » sur le PC et scannez le code affiché.');
+        setError('Ce code QR n’est pas un code d’association Record OS valide. Ouvrez « Connecter un appareil » sur le PC et scannez le code affiché.');
         return true;
       }
       if (url.host !== location.host) {

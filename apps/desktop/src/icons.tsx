@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactElement } from 'react';
 
-/** Drawn for Vision-Pro: one 24-unit grid, one stroke weight, solid accents (`f`). */
+/** Drawn for Record OS: one 24-unit grid, one stroke weight, solid accents (`f`). */
 const GLYPHS = {
   cable: <><path d="M8.5 3.5v4M15.5 3.5v4M12 16.5v4" /><path className="f" d="M5.8 7.5h12.4a.8.8 0 0 1 .8.8v2.2a7 7 0 0 1-14 0V8.3a.8.8 0 0 1 .8-.8z" /></>,
   wifi: <><path d="M3 9.8a13 13 0 0 1 18 0M6.3 13.3a8.200 8.200 0 0 1 11.400 0" /><circle className="f" cx="12" cy="17.600" r="1.900" /></>,
