@@ -70,12 +70,6 @@ enum Translations {
     Refaire la détection|Detectar de nuevo|Erneut erkennen
     Retour haptique|Respuesta háptica|Haptisches Feedback
     Tester la vibration|Probar la vibración|Vibration testen
-    Clic au survol|Clic al pasar por encima|Klick beim Schweben
-    Tic|Toque|Tick
-    Tracé terminé|Trazo terminado|Pfad beendet
-    Impact|Impacto|Stoß
-    Survols reçus|Pasadas recibidas|Schwebebewegungen
-    Clics demandés|Clics pedidos|Angeforderte Klicks
     Qualité|Calidad|Qualität
     Latence minimale|Latencia mínima|Geringe Latenz
     Équilibrée|Equilibrada|Ausgewogen

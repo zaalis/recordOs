@@ -586,7 +586,6 @@ private struct PencilSettings: View {
     @AppStorage("pencilDoubleTap") private var doubleTap = PencilAction.eraser.rawValue
     @AppStorage("pencilSqueeze") private var squeeze = PencilAction.wheel.rawValue
     @AppStorage(PencilHaptics.key) private var haptics = true
-    @AppStorage(HoverClick.key) private var hoverClick = HoverClick.alignment.rawValue
     @ObservedObject private var pencil = PencilMonitor.shared
 
     var body: some View {
@@ -613,10 +612,6 @@ private struct PencilSettings: View {
                     }
                 }
                 .buttonStyle(.plain)
-                ChoiceRow(title: localized("Clic au survol", "Click while hovering"), selection: $hoverClick,
-                          options: HoverClick.allCases.map { ($0.rawValue, $0.title) })
-                HoverClickTest(kind: HoverClick(rawValue: hoverClick) ?? .alignment)
-                    .frame(height: 130)
             }
             SwitchRow(title: localized("Ignorer la paume pendant le dessin", "Ignore the palm while drawing"),
                       isOn: $palmRejection)
