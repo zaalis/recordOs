@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// What a double-tap or a squeeze on the Apple Pencil does on the PC.
 enum PencilAction: String, CaseIterable, Identifiable {
@@ -61,5 +61,50 @@ final class PencilMonitor: ObservableObject {
     func reset() {
         traits = []
         UserDefaults.standard.removeObject(forKey: Self.key)
+    }
+}
+
+/// The little vibration of an Apple Pencil Pro. An iPad has none of its own; an iPhone does.
+@MainActor
+enum PencilHaptics {
+    static let key = "pencilHaptics"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    private static var generator: UIFeedbackGenerator?
+    private static weak var host: UIWindow?
+
+    /// One light tick, at this place in the window.
+    static func tick(at point: CGPoint) {
+        guard enabled, let window = keyWindow else { return }
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else if #available(iOS 17.5, *) {
+            canvas(on: window).alignmentOccurred(at: point)
+        }
+    }
+
+    /// A firmer one, to feel that haptics are on.
+    static func confirm() {
+        guard enabled, let window = keyWindow else { return }
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } else if #available(iOS 17.5, *) {
+            canvas(on: window).pathCompleted(at: CGPoint(x: window.bounds.midX, y: window.bounds.midY))
+        }
+    }
+
+    /// The generator sits on the window: the ring and the settings are drawn over the
+    /// drawing surface, so the Pencil is on them and not on it.
+    @available(iOS 17.5, *)
+    private static func canvas(on window: UIWindow) -> UICanvasFeedbackGenerator {
+        if host === window, let existing = generator as? UICanvasFeedbackGenerator { return existing }
+        let created = UICanvasFeedbackGenerator(view: window)
+        created.prepare()
+        generator = created
+        host = window
+        return created
+    }
+
+    private static var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 }

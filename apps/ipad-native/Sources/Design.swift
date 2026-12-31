@@ -68,6 +68,8 @@ enum Translations {
     Serrage (Pencil Pro)|Apretar (Pencil Pro)|Drücken (Pencil Pro)
     Ignorer la paume pendant le dessin|Ignorar la palma al dibujar|Handballen beim Zeichnen ignorieren
     Refaire la détection|Detectar de nuevo|Erneut erkennen
+    Retour haptique|Respuesta háptica|Haptisches Feedback
+    Tester la vibration|Probar la vibración|Vibration testen
     Qualité|Calidad|Qualität
     Latence minimale|Latencia mínima|Geringe Latenz
     Équilibrée|Equilibrada|Ausgewogen

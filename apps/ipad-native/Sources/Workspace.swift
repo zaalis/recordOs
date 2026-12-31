@@ -585,6 +585,7 @@ private struct PencilSettings: View {
     @AppStorage("palmRejection") private var palmRejection = true
     @AppStorage("pencilDoubleTap") private var doubleTap = PencilAction.eraser.rawValue
     @AppStorage("pencilSqueeze") private var squeeze = PencilAction.wheel.rawValue
+    @AppStorage(PencilHaptics.key) private var haptics = true
     @ObservedObject private var pencil = PencilMonitor.shared
 
     var body: some View {
@@ -600,6 +601,18 @@ private struct PencilSettings: View {
             }
             ChoiceRow(title: localized("Double toucher", "Double tap"), selection: $doubleTap, options: actions)
             ChoiceRow(title: localized("Serrage (Pencil Pro)", "Squeeze (Pencil Pro)"), selection: $squeeze, options: actions)
+            SwitchRow(title: localized("Retour haptique", "Haptic feedback"), isOn: $haptics)
+                .onChange(of: haptics) { _, on in
+                    if on { PencilHaptics.confirm() }
+                }
+            if haptics {
+                Button { PencilHaptics.confirm() } label: {
+                    SettingRow(title: localized("Tester la vibration", "Test the vibration")) {
+                        Image(systemName: "waveform").foregroundStyle(Theme.muted)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
             SwitchRow(title: localized("Ignorer la paume pendant le dessin", "Ignore the palm while drawing"),
                       isOn: $palmRejection)
             Button { pencil.reset() } label: {

@@ -298,7 +298,6 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
     private let cursor = UIImageView(image: UIImage(systemName: "arrow.up.left"))
     private let catcher = KeyboardCatcher()
-    private var canvasFeedback: UIFeedbackGenerator?
 
     init(_ controller: InputController, _ media: any MediaLink, _ size: CGSize) {
         self.controller = controller
@@ -322,7 +321,10 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
         catcher.onText = { [weak controller] text in MainActor.assumeIsolated { controller?.type(text) } }
         catcher.onDelete = { [weak controller] in MainActor.assumeIsolated { controller?.tap(8) } }
         addSubview(catcher)
-        controller.onTick = { [weak self] point in self?.tick(at: point) }
+        controller.onTick = { [weak self] point in
+            guard let self else { return }
+            PencilHaptics.tick(at: self.convert(point, to: nil))
+        }
         media.onCursor = { [weak self] data in
             guard let self, let update = InputEncoder.cursor(Data(data)) else { return }
             self.cursor.isHidden = !update.visible
@@ -331,17 +333,6 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reset),
                                                name: UIApplication.willResignActiveNotification, object: nil)
-    }
-
-    /// One very light tick. An iPad has no vibration of its own: Apple Pencil Pro plays it.
-    private func tick(at point: CGPoint) {
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            UISelectionFeedbackGenerator().selectionChanged()
-        } else if #available(iOS 17.5, *) {
-            let generator = canvasFeedback as? UICanvasFeedbackGenerator ?? UICanvasFeedbackGenerator(view: self)
-            canvasFeedback = generator
-            generator.alignmentOccurred(at: point)
-        }
     }
 
     required init?(coder: NSCoder) { return nil }
