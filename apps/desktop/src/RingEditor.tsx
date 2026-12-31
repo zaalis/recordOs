@@ -10,7 +10,7 @@ type Item = Ring['items'][string];
 const APPS: [App, string][] = [['blender', 'Blender'], ['houdini', 'Houdini'], ['maya', 'Maya'], ['zbrush', 'ZBrush'], ['photoshop', 'Photoshop']];
 /** The colours of the ring on the iPad. */
 const TINTS: Record<App, string> = { blender: '#e87d0d', houdini: '#ff9500', maya: '#0d8ca3', zbrush: '#804a29', photoshop: '#1c6bc7' };
-const NAMES: Record<number, string> = { 8: 'Retour', 9: 'Tab', 13: 'Entrée', 16: 'Shift', 17: 'Ctrl', 18: 'Alt', 27: 'Échap', 32: 'Espace', 33: 'Page ↑', 34: 'Page ↓', 35: 'Fin', 36: 'Début', 37: '←', 38: '↑', 39: '→', 40: '↓', 45: 'Inser', 46: 'Suppr', 106: 'Num *', 107: 'Num +', 109: 'Num −', 110: 'Num .', 111: 'Num /' };
+const NAMES: Record<number, string> = { 8: 'Retour', 9: 'Tab', 13: 'Entrée', 16: 'Shift', 17: 'Ctrl', 18: 'Alt', 27: 'Échap', 32: 'Espace', 33: 'Page ↑', 34: 'Page ↓', 35: 'Fin', 36: 'Début', 37: '←', 38: '↑', 39: '→', 40: '↓', 45: 'Inser', 46: 'Suppr', 106: 'Num *', 107: 'Num +', 109: 'Num −', 110: 'Num .', 111: 'Num /', 91: 'Windows', 92: 'Windows', 95: 'Veille', 160: 'Shift', 161: 'Shift', 162: 'Ctrl', 163: 'Ctrl', 164: 'Alt', 165: 'Alt', 172: 'Web', 180: 'Mail', 181: 'Média', 182: 'App 1', 183: 'App 2' };
 /** Names given to the usual shortcuts, when the user has not chosen one. */
 const USUAL: Record<string, string> = { '17,67': 'Copier', '17,86': 'Coller', '17,88': 'Couper', '17,90': 'Annuler', '17,89': 'Rétablir', '17,16,90': 'Rétablir', '17,83': 'Enregistrer', '17,70': 'Rechercher', '17,65': 'Tout', '17,78': 'Nouveau', '17,79': 'Ouvrir', '17,80': 'Imprimer', '46': 'Supprimer' };
 const RESERVED = ['18,9', '18,115', '17,27', '17,16,27', '17,18,46'];

@@ -562,7 +562,9 @@ extension WheelCatalog {
     static func badge(_ action: WheelAction) -> String? {
         guard case .keys(let steps) = action else { return nil }
         let names: [UInt16: String] = [8: "⌫", 9: "Tab", 13: "↩", 16: "Shift", 17: "Ctrl", 18: "Alt", 46: "Del",
-                                       91: "Win", 188: ",", 190: "."]
+                                       91: "Windows", 92: "Windows", 95: "Sleep", 160: "Shift", 161: "Shift", 162: "Ctrl",
+                                       163: "Ctrl", 164: "Alt", 165: "Alt", 172: "Web", 180: "Mail", 181: "Media",
+                                       182: "App 1", 183: "App 2", 188: ",", 190: "."]
             .merging(keys.filter { !(48...90).contains($0.code) }.map { ($0.code, $0.name) }) { known, _ in known }
         func name(_ code: UInt16) -> String {
             if let known = names[code] { return known }

@@ -114,7 +114,7 @@ dialog.sheet { margin: auto; padding: 28px; border: 0; color: #fff; overflow: hi
 .ring-apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 26px; }
 .ring-apps button { height: 38px; padding: 0 15px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 19px; background: var(--cell); color: var(--label2); font: inherit; font-size: 14px; font-weight: 550; transition: background .25s, color .25s; } .ring-apps button:hover { background: var(--cell2); }
 .ring-apps [aria-selected="true"], .ring-apps [aria-selected="true"]:hover { background: var(--tint); color: #fff; } .ring-apps .symbol { width: 17px; height: 17px; }
-.app-icon { flex: none; width: var(--s, 20px); height: var(--s, 20px); border-radius: 24%; object-fit: contain; } .app-icon.none { background: var(--cell2); }
+.app-icon { flex: none; width: var(--s, 20px); height: var(--s, 20px); border-radius: 24%; object-fit: contain; } .app-icon.none, .dialog > .app-icon.none { border: calc(var(--s, 20px) * .16) solid; border-radius: 50%; } .apps .app-icon.none { border: 0; border-radius: 24%; background: var(--cell2); }
 .ring-stage { display: grid; grid-template-columns: 350px 1fr; align-items: center; gap: 26px; margin-bottom: 24px; }
 .ring { position: relative; width: 350px; height: 350px; animation: ring var(--bouncy-t) var(--bouncy); } @keyframes ring { from { transform: scale(.86); opacity: 0; } }
 .ring::before { content: ""; position: absolute; inset: calc(50% - 132px); border: 2px solid color-mix(in srgb, var(--tint), transparent 65%); border-radius: 50%; }
