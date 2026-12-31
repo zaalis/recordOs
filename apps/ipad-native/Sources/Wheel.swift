@@ -470,7 +470,7 @@ struct RingDocument: Codable, Equatable {
         guard JSONSerialization.isValidJSONObject(fields),
               let data = try? JSONSerialization.data(withJSONObject: fields),
               let document = try? JSONDecoder().decode(RingDocument.self, from: data) else { return nil }
-        guard (0...9_000_000_000_000).contains(document.updated), document.items.count <= maxItems,
+        guard (0...9_000_000_000_000).contains(document.updated), document.items.count <= Self.maxItems,
               document.items.allSatisfy({ id, item in (1...40).contains(id.utf8.count) && item.valid })
         else { return nil }
         self = document
