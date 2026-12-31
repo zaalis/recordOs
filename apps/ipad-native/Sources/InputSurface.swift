@@ -48,8 +48,10 @@ final class InputController: ObservableObject {
     /// Forced application from the settings, or "auto" to follow the PC.
     private var choice: String { UserDefaults.standard.string(forKey: "appProfile") ?? "auto" }
     private var dwell: Task<Void, Never>?
-    /// A sub-menu opened, at this place on the surface.
-    var onSection: ((CGPoint) -> Void)?
+    /// The pointer reached another tool, or a sub-menu opened, at this place on the surface.
+    var onTick: ((CGPoint) -> Void)?
+    /// Last target felt under the pointer: one tick each, not one per movement.
+    private var felt = WheelTarget.outside
     private var hovered = WheelTarget.outside
     /// Where the Pencil rested when the section changed: it must move away before it counts again.
     private var blocked: WheelTarget?
@@ -92,6 +94,7 @@ final class InputController: ObservableObject {
         release()
         hovered = .hub
         blocked = .hub
+        felt = .hub
         wheel = WheelState(center: WheelGeometry.clamp(center, in: area), path: menu.start)
     }
 
@@ -118,7 +121,12 @@ final class InputController: ObservableObject {
     func point(at point: CGPoint) {
         guard let center = wheel?.center, let page else { return }
         wheel?.pointer = point
-        if case .seat(let index) = target(at: point) { wheel?.highlight = index } else { wheel?.highlight = nil }
+        let under = target(at: point)
+        if case .seat(let index) = under { wheel?.highlight = index } else { wheel?.highlight = nil }
+        if under != felt {
+            felt = under
+            if under != .outside { onTick?(point) }
+        }
         let resting = WheelGeometry.resting(at: point, center: center, count: page.items.count)
         guard resting != hovered else { return }
         dwell?.cancel()
@@ -183,7 +191,7 @@ final class InputController: ObservableObject {
         dwell?.cancel()
         if let section = item.opens {
             wheel?.enter(section)
-            if let wheel { onSection?(wheel.pointer ?? wheel.center) }
+            if let wheel { onTick?(wheel.pointer ?? wheel.center) }
             blocked = hovered
         } else {
             closeWheel()
@@ -314,7 +322,7 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
         catcher.onText = { [weak controller] text in MainActor.assumeIsolated { controller?.type(text) } }
         catcher.onDelete = { [weak controller] in MainActor.assumeIsolated { controller?.tap(8) } }
         addSubview(catcher)
-        controller.onSection = { [weak self] point in self?.tick(at: point) }
+        controller.onTick = { [weak self] point in self?.tick(at: point) }
         media.onCursor = { [weak self] data in
             guard let self, let update = InputEncoder.cursor(Data(data)) else { return }
             self.cursor.isHidden = !update.visible
