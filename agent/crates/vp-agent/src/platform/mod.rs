@@ -1,5 +1,6 @@
 //! Windows integration: DPAPI, screen capture, hardware encoding, input injection, app detection.
 
+pub mod apps;
 pub mod capture;
 pub mod convert;
 pub mod dpapi;

@@ -45,7 +45,7 @@ const demoSettings: Settings = {
   input: { allowKeyboard: true, allowMouse: true, allowPen: true, allowTouch: true, penMode: 'windows-ink', detectActiveApp: true }, display: { preventSleep: true, sendVideo: true },
   advanced: { developerLoopback: false, verboseLogging: false, startServiceOnLaunch: true, launchAtLogin: false },
 };
-let demoStatus: AgentStatus = { running: true, computerName: demoSettings.computerName, agentId: 'desktop-preview', fingerprint: '78ED 88B6 50AB 3F4C', hostname: 'vp-preview.local', port: 47800, addresses: ['https://vp-preview.local:47800'], networkMode: 'local-only', relay: { state: 'disabled', udp: false }, sessions: [], connectWindowOpen: false, caps: { encoders: [{ codec: 'h264', hardware: true, name: 'NVIDIA H.264 Encoder' }, { codec: 'hevc', hardware: true, name: 'NVIDIA HEVC Encoder' }, { codec: 'av1', hardware: true, name: 'NVIDIA AV1 Encoder' }], displays: [{ id: 'display-1', name: 'Main Display', width: 2560, height: 1440, refreshHz: 144, primary: true }], activeDisplayId: 'display-1', pen: true, touch: true, maxFps: 120 }, lockedSources: 0, storeIntegrityWarning: false, version: '0.9.0',
+let demoStatus: AgentStatus = { running: true, computerName: demoSettings.computerName, agentId: 'desktop-preview', fingerprint: '78ED 88B6 50AB 3F4C', hostname: 'vp-preview.local', port: 47800, addresses: ['https://vp-preview.local:47800'], networkMode: 'local-only', relay: { state: 'disabled', udp: false }, sessions: [], connectWindowOpen: false, caps: { encoders: [{ codec: 'h264', hardware: true, name: 'NVIDIA H.264 Encoder' }, { codec: 'hevc', hardware: true, name: 'NVIDIA HEVC Encoder' }, { codec: 'av1', hardware: true, name: 'NVIDIA AV1 Encoder' }], displays: [{ id: 'display-1', name: 'Main Display', width: 2560, height: 1440, refreshHz: 144, primary: true }], activeDisplayId: 'display-1', pen: true, touch: true, maxFps: 120 }, lockedSources: 0, storeIntegrityWarning: false, version: '0.10.0',
   cable: { service: true, devices: 1, ready: 1 },
   usb: { enabled: true, devices: [], links: [] } };
 // Browser preview of a running session: open the page with #live, or #pair for a pairing request.
@@ -58,6 +58,18 @@ export interface Ring { updated: number; items: Record<string, { label: string; 
 /** How the iPad shows its icons. */
 export interface Look { icons: 'color' | 'dark' | 'clear' | 'tint'; tint: string }
 let demoRing: Ring = { updated: 0, items: {} };
+/** The ring of a program the user added; its shortcuts are in `Ring.items`, under its id. */
+export interface Profile { id: string; name: string; exe: string; tint: string; icon?: string }
+export interface PcApp { name: string; exe: string; path: string; running: boolean }
+/** A ring read from a file. */
+export interface Package { format: string; version: number; app: string; name: string; tint?: string; icon?: string; items: Ring['items'] }
+let demoProfiles: Profile[] = [];
+const demoIcon = (tint: string) => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="15" fill="${tint}"/><circle cx="32" cy="32" r="14" fill="#fff"/></svg>`);
+const demoApps: PcApp[] = [['Figma', true], ['Adobe Premiere Pro 2027', true], ['Google Chrome', false], ['OBS Studio', false], ['Obsidian', false], ['Unreal Engine', false], ['Word', false]]
+  .map(([name, running]) => ({ name: name as string, exe: `${(name as string).toLowerCase()}.exe`, path: name as string, running: running as boolean }));
+const demoTint = (name: string) => ['#a259ff', '#2a7bd1', '#d2452f', '#1f9d61', '#c4457a'][name.length % 5]!;
+/** Icons are PNG; the browser preview draws its own. */
+export const iconUrl = (icon: string) => `data:image/${icon.startsWith('PHN2') ? 'svg+xml' : 'png'};base64,${icon}`;
 
 export const api = {
   enableHoudini: () => invoke<void>('enable_houdini'),
@@ -65,6 +77,25 @@ export const api = {
   look: () => isTauri ? invoke<Look>('get_look') : Promise.resolve<Look>({ icons: (new URLSearchParams(location.search).get('icons') ?? 'color') as Look['icons'], tint: '#9b5cf6' }),
   ring: () => isTauri ? invoke<Ring>('get_ring') : Promise.resolve(demoRing),
   setRing: async (items: Ring['items']) => isTauri ? invoke<Ring>('set_ring', { items }) : (demoRing = { updated: Date.now(), items }),
+  keyNames: () => isTauri ? invoke<Record<number, string>>('key_names') : Promise.resolve<Record<number, string>>({}),
+  profiles: () => isTauri ? invoke<Profile[]>('get_profiles') : Promise.resolve(demoProfiles),
+  apps: () => isTauri ? invoke<PcApp[]>('list_apps') : Promise.resolve(demoApps),
+  appIcon: (path: string) => isTauri ? invoke<{ png: string; tint: string } | null>('app_icon', { path }) : Promise.resolve({ png: demoIcon(demoTint(path)), tint: demoTint(path) }),
+  chooseApp: () => isTauri ? invoke<PcApp | null>('choose_app') : Promise.resolve(null),
+  addProfile: async ({ name, exe, path }: PcApp): Promise<Profile> => {
+    if (isTauri) return invoke<Profile>('add_profile', { name, exe, path });
+    const profile = { id: `x${(demoProfiles.length + 1).toString().padStart(8, '0')}`, name, exe, tint: demoTint(name), icon: demoIcon(demoTint(name)) };
+    demoProfiles = [...demoProfiles, profile];
+    const starter: [string, number[]][] = [['Copier', [17, 67]], ['Coller', [17, 86]], ['Rétablir', [17, 89]], ['Enregistrer', [17, 83]], ['Rechercher', [17, 70]], ['Tout', [17, 65]], ['Annuler', [17, 90]], ['Couper', [17, 88]]];
+    demoRing = { updated: Date.now(), items: { ...demoRing.items, ...Object.fromEntries(starter.map(([label, keys], seat) => [`${profile.id}.main.${seat}`, { label, keys }])) } };
+    return profile;
+  },
+  renameProfile: async (id: string, name: string) => { if (isTauri) await invoke('rename_profile', { id, name }); else demoProfiles = demoProfiles.map((p) => p.id === id ? { ...p, name } : p); },
+  removeProfile: async (id: string) => { if (isTauri) await invoke('remove_profile', { id }); else demoProfiles = demoProfiles.filter((p) => p.id !== id); },
+  exportProfile: (id: string) => isTauri ? invoke<boolean>('export_profile', { id }) : Promise.resolve(true),
+  openProfile: () => isTauri ? invoke<{ package: Package; replaces?: string } | null>('open_profile')
+    : Promise.resolve({ package: { format: 'record-os-ring', version: 1, app: 'figma.exe', name: 'Figma', tint: demoTint('Figma'), icon: demoIcon(demoTint('Figma')), items: { 'main.0': { label: 'Cadre', keys: [70] } } }, replaces: demoProfiles[0]?.name }),
+  importProfile: (value: Package) => isTauri ? invoke<string>('import_profile', { package: value }) : Promise.resolve(demoProfiles[0]?.id ?? 'blender'),
   status: () => isTauri ? invoke<AgentStatus>('get_status') : Promise.resolve({ ...demoStatus, ...demoStream(), ...demoPairing() }),
   settings: () => isTauri ? invoke<Settings>('get_settings') : Promise.resolve(structuredClone(demoSettings)),
   devices: () => isTauri ? invoke<Device[]>('get_devices') : Promise.resolve(demoDevices),

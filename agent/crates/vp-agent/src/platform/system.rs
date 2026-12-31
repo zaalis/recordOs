@@ -60,6 +60,16 @@ pub fn foreground_process() -> Option<(u32, String)> {
     }
 }
 
+/// The character printed on a key of the current keyboard layout.
+pub fn key_name(code: u16) -> Option<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_CHAR};
+    // The high bit marks a dead key such as `^`.
+    let value = unsafe { MapVirtualKeyW(u32::from(code), MAPVK_VK_TO_CHAR) } & 0x7fff_ffff;
+    char::from_u32(value)
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .map(|c| c.to_string())
+}
+
 /// Built-in profile id for an executable (the iPad can still override with its own mapping).
 pub fn profile_for(exe: &str) -> Option<&'static str> {
     match exe {

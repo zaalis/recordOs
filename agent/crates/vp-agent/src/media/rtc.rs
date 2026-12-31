@@ -212,6 +212,10 @@ pub(crate) struct State {
     pub(crate) last_app: Option<String>,
     /// Revision of the action ring the iPad has.
     last_ring: Option<u64>,
+    /// Applications the user added on this PC, and the icons the iPad still has to receive.
+    profiles: Vec<crate::profiles::Profile>,
+    profiles_stamp: Option<std::time::SystemTime>,
+    icons: Vec<String>,
     /// Process of the foreground application, and what its add-on last reported.
     app_pid: Option<u32>,
     last_context: Option<crate::bridge::AppState>,
@@ -246,6 +250,9 @@ impl State {
             app_watch,
             last_app: None,
             last_ring: None,
+            profiles: vec![],
+            profiles_stamp: None,
+            icons: vec![],
             app_pid: None,
             last_context: None,
             rtt_ms: None,
@@ -269,7 +276,23 @@ impl State {
         }
         self.last_app = None;
         self.last_context = None;
+        self.profiles = crate::profiles::load();
+        self.profiles_stamp = crate::profiles::stamp();
+        queue_profiles(self);
     }
+}
+
+/// The names and colours at once; the icons follow one by one (see `periodic`).
+fn queue_profiles(state: &mut State) {
+    let profiles: Vec<_> = state
+        .profiles
+        .iter()
+        .map(|p| json!({ "id": p.id, "name": p.name, "tint": p.tint }))
+        .collect();
+    state
+        .pending_control
+        .push(json!({ "t": "ring.profiles", "profiles": profiles }).to_string());
+    state.icons = state.profiles.iter().rev().map(|p| p.id.clone()).collect();
 }
 
 pub async fn run(negotiated: Negotiated, ctx: RtcContext) {
@@ -606,7 +629,7 @@ pub(crate) fn handle_input(state: &mut State, data: &[u8], realtime: bool) {
 }
 
 pub(crate) fn handle_control(state: &mut State, data: &[u8]) {
-    if data.len() > 16 * 1024 {
+    if data.len() > 64 * 1024 {
         state.invalid_input += 1;
         return;
     }
@@ -670,11 +693,10 @@ pub(crate) fn handle_control(state: &mut State, data: &[u8]) {
             if !state.ctx.control_allowed.load(Ordering::Relaxed) {
                 return;
             }
-            if ring.updated > crate::ring::load().updated {
-                match crate::ring::save_to(&crate::paths::data_dir(), &ring) {
-                    Ok(()) => state.last_ring = Some(ring.updated),
-                    Err(_) => state.invalid_input += 1,
-                }
+            match crate::ring::receive(&crate::paths::data_dir(), &ring) {
+                Ok(true) => state.last_ring = Some(ring.updated),
+                Ok(false) => {}
+                Err(_) => state.invalid_input += 1,
             }
         }
         ControlToAgent::LookSave { icons, tint } => {
@@ -820,6 +842,28 @@ pub(crate) fn periodic(state: &mut State) {
         }
         (state.ctx.on_change)();
     }
+    if state.control_open {
+        let stamp = crate::profiles::stamp();
+        if stamp != state.profiles_stamp {
+            state.profiles_stamp = stamp;
+            state.profiles = crate::profiles::load();
+            // The application in front may just have gained or lost its ring.
+            state.last_app = None;
+            queue_profiles(state);
+        }
+        if let Some(id) = state.icons.pop() {
+            if let Some(png) = state
+                .profiles
+                .iter()
+                .find(|p| p.id == id)
+                .and_then(|p| p.icon.as_ref())
+            {
+                state
+                    .pending_control
+                    .push(json!({ "t": "ring.icon", "id": id, "png": png }).to_string());
+            }
+        }
+    }
     if state.app_watch && state.control_open {
         let foreground = crate::platform::system::foreground_process();
         state.app_pid = foreground.as_ref().map(|(pid, _)| *pid);
@@ -827,7 +871,13 @@ pub(crate) fn periodic(state: &mut State) {
         if exe != state.last_app {
             state.last_context = None;
             if let Some(name) = &exe {
-                state.pending_control.push(json!({ "t": "app.active", "exe": name, "profile": crate::platform::system::profile_for(name) }).to_string());
+                let profile = crate::platform::system::profile_for(name).or_else(|| {
+                    let own = state.profiles.iter().find(|p| p.exe == *name);
+                    own.map(|p| p.id.as_str())
+                });
+                state.pending_control.push(
+                    json!({ "t": "app.active", "exe": name, "profile": profile }).to_string(),
+                );
                 state.ctx.info.write().active_app = Some(name.clone());
             }
             state.last_app = exe;

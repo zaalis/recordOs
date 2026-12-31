@@ -56,7 +56,7 @@ function apply(root: Element) {
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   for (const node of nodes) {
     const value = node.nodeValue ?? ''; const compact = value.trim();
-    if (compact) node.nodeValue = value.replace(compact, translate(compact));
+    if (compact && !node.parentElement?.closest('[translate="no"]')) node.nodeValue = value.replace(compact, translate(compact));
   }
   for (const element of [root, ...root.querySelectorAll('*')]) {
     for (const attribute of ['aria-label', 'placeholder', 'title', 'alt']) {

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -195,6 +195,10 @@ await new Promise<void>((done) => usbmux.listen(0, '127.0.0.1', done));
 await new Promise<void>((done) => bridge.listen(0, '127.0.0.1', done));
 const bridgePort = (bridge.address() as AddressInfo).port;
 writeFileSync(join(home, 'settings.json'), JSON.stringify({ schema: 2, network: { mode: 'local-only', httpsPort: HTTPS_PORT, advertiseMdns: false } }));
+// A program the user gave a ring to: the smallest valid PNG stands for its icon.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const program = { id: 'x0a1b2c3d', name: 'Figma', exe: 'figma.exe', tint: '#a259ff', icon: PNG };
+writeFileSync(join(home, 'profiles.json'), JSON.stringify([program]));
 const agent = spawn(exe, ['--approve-all'], {
   env: { ...process.env, VISION_PRO_HOME: home, RUST_LOG: 'info,str0m=warn', VP_USBMUX_ADDR: `127.0.0.1:${(usbmux.address() as AddressInfo).port}` },
   stdio: ['pipe', 'pipe', 'pipe'],
@@ -230,6 +234,7 @@ try {
   let answer: Record<string, any> | undefined;
   const videos: Buffer[] = [];
   const control: string[] = [];
+  const messages: Record<string, any>[] = [];
   const read = async () => {
     const message = await ipad.receive();
     if (Buffer.isBuffer(message)) {
@@ -237,7 +242,7 @@ try {
       return message;
     }
     if (message.t === 'cable.answer') answer = message;
-    else if (message.t === 'cable.control') control.push((message.m as any).t);
+    else if (message.t === 'cable.control') { control.push((message.m as any).t); messages.push(message.m as any); }
     else assert.fail(`unexpected ${JSON.stringify(message)}`);
     return undefined;
   };
@@ -264,6 +269,36 @@ try {
     if (videos.length > before) ack(videos.at(-1)!);
   }
   console.log('✓ control messages and input travel through the cable');
+
+  /** Keeps the pictures flowing until a control message matches. */
+  const controlled = async (what: string, match: (m: Record<string, any>) => boolean) => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const found = messages.find(match);
+      if (found) return found;
+      assert.ok(Date.now() < deadline, `no ${what}: ${control.join(' ')}`);
+      const before = videos.length;
+      await read();
+      if (videos.length > before) ack(videos.at(-1)!);
+    }
+  };
+  const listed = await controlled('ring.profiles', (m) => m.t === 'ring.profiles');
+  assert.deepEqual(listed.profiles, [{ id: program.id, name: 'Figma', tint: '#a259ff' }]);
+  const icon = await controlled('ring.icon', (m) => m.t === 'ring.icon');
+  assert.deepEqual([icon.id, icon.png], [program.id, PNG]);
+  writeFileSync(join(home, 'profiles.json'), JSON.stringify([{ ...program, name: 'Figma Desktop' }]));
+  await controlled('the new name', (m) => m.t === 'ring.profiles' && m.profiles[0]?.name === 'Figma Desktop');
+  const items = { 'x0a1b2c3d.main.0': { label: 'Vue', keys: [], use: 'folder' }, 'x0a1b2c3d.f0.1': { label: 'Zoom', keys: [90] } };
+  const updated = Date.now();
+  ipad.sendJson({ t: 'cable.control', m: { t: 'ring.save', updated, items } });
+  ipad.sendJson({ t: 'cable.control', m: { t: 'ping', id: 9, t0: 1 } });
+  await controlled('pong', (m) => m.t === 'pong' && m.id === 9);
+  const kept = await until('the ring on disk', () => {
+    try { return JSON.parse(readFileSync(join(home, 'ring.json'), 'utf8')) as Record<string, any>; } catch { return undefined; }
+  });
+  assert.equal(kept.updated, updated);
+  assert.equal(kept.items['x0a1b2c3d.main.0'].use, 'folder');
+  console.log('✓ the programs added on the PC reach the iPad with their icon, and its edits come back');
 
   ipad.sendJson({ t: 'cable.control', m: { t: 'client.log', text: 'interface was busy\nfor 900 ms' } });
   while (!output.includes('iPad: interface was busyfor 900 ms')) {

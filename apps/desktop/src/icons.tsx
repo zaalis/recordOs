@@ -27,6 +27,14 @@ const GLYPHS = {
   eye: <><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z" /><circle className="f" cx="12" cy="12" r="2.600" /></>,
   select: <><path d="M4 7V5a1 1 0 0 1 1-1h2M11 4h2M17 4h2a1 1 0 0 1 1 1v2M4 11v2M4 17v2a1 1 0 0 0 1 1h2" /><path className="f" d="m11 11 9.500 3.700-4 1.800-1.800 4z" /></>,
   key: <><rect x="2.500" y="6" width="19" height="12" rx="2.800" /><path d="M6.500 10h.01M10.200 10h.01M13.800 10h.01M17.500 10h.01M8 14h8" /></>,
+  paste: <><rect x="5" y="4.500" width="14" height="16.500" rx="2.800" /><path className="f" d="M9 3h6a1 1 0 0 1 1 1v2.500H8V4a1 1 0 0 1 1-1z" /><path d="M9 12h6M9 16h4" /></>,
+  cut: <><circle cx="6.500" cy="17.500" r="2.700" /><circle cx="17.500" cy="17.500" r="2.700" /><path d="M8 15.200 17 4M16 15.200 7 4" /></>,
+  undo: <path d="M8.500 4.500 4 9l4.500 4.500M4.500 9H14a5.250 5.250 0 0 1 0 10.500H9" />,
+  redo: <path d="M15.500 4.500 20 9l-4.500 4.500M19.500 9H10a5.250 5.250 0 0 0 0 10.500h5" />,
+  save: <path d="M12 3.500v11M7.500 10.500 12 15l4.500-4.500M4 16v2a2.500 2.500 0 0 0 2.500 2.500h11A2.500 2.500 0 0 0 20 18v-2" />,
+  search: <><circle cx="10.500" cy="10.500" r="6.500" /><path d="m15.500 15.500 5 5" /></>,
+  folder: <path d="M3.500 17.500v-11A2.500 2.500 0 0 1 6 4h3.500l2.500 2.500h6A2.500 2.500 0 0 1 20.500 9v8.500A2.500 2.500 0 0 1 18 20H6a2.500 2.500 0 0 1-2.500-2.500z" />,
+  add: <path d="M12 5v14M5 12h14" />,
 } satisfies Record<string, ReactElement>;
 export type Glyph = keyof typeof GLYPHS;
 
@@ -50,3 +58,6 @@ const TOOLS: [RegExp, Glyph][] = [
   [/^(Objet|Ajouter|Modéliser|Géométrie|Cube|Sphère|Ico|Cylindre|Plan|Cône|Torus|Vide|Extrude|Inset|Bevel|Loop|Merge|Fill|Diviser|Niveau|Sol)/, 'cube'],
 ];
 export const toolGlyph = (label: string): Glyph => TOOLS.find(([pattern]) => pattern.test(label))?.[1] ?? 'key';
+/** The shortcuts nearly every program shares; the iPad draws the same ones. */
+const SHARED: Record<string, Glyph> = { '17,67': 'copy', '17,86': 'paste', '17,88': 'cut', '17,90': 'undo', '17,89': 'redo', '17,16,90': 'redo', '17,83': 'save', '17,70': 'search', '17,65': 'select', '46': 'trash' };
+export const keysGlyph = (label: string, keys: number[]): Glyph => SHARED[String(keys)] ?? toolGlyph(label);

@@ -102,11 +102,19 @@ button.row:hover { background: #242427; } button.row:active { background: #3a3a3
 .dialog .plate { width: 52px; height: 52px; --r: 14px; } .dialog .plate .symbol { width: 32px; height: 32px; }
 .dialog h2 { margin: 10px 0 0; font-size: 21px; color: #fff; } .dialog p { margin: 0 0 14px; color: var(--label2); line-height: 1.45; } .dialog img { width: 240px; margin: 14px 0; padding: 16px; background: #fff; }
 .sas { margin: 2px 0 20px; font-size: 46px; font-weight: 650; letter-spacing: .06em; }
+dialog.sheet { margin: auto; padding: 28px; border: 0; color: #fff; overflow: hidden; } dialog.sheet::backdrop { background: rgba(0,0,0,.55); backdrop-filter: blur(16px); }
+.sheet.dialog[open] { display: grid; } .sheet.apps { width: min(520px, calc(100% - 60px)); height: min(640px, calc(100% - 60px)); grid-template-rows: auto auto 1fr auto; gap: 14px; padding: 24px 0 18px; justify-items: stretch; }
+.apps h2 { margin: 0; } .apps .find { margin: 0 24px; height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--cell2); color: #fff; font: inherit; } .apps .find::placeholder { color: var(--label3); }
+.apps .list { min-height: 0; overflow-y: auto; padding: 0 8px; text-align: left; scrollbar-width: thin; } .apps .row { padding: 8px 16px; border-radius: 14px; } .apps .row::before { display: none; } .apps .row:disabled { opacity: .4; cursor: default; background: none; } .apps .app-icon { --s: 34px; } .apps .answers { padding: 0 24px; }
+.dialog .app-icon { width: var(--s); height: var(--s); margin: 0; padding: 0; border-radius: 24%; corner-shape: round; background: none; } .dialog > .app-icon { --s: 64px; }
 .plot { height: 200px; padding: 20px; display: flex; align-items: flex-end; gap: 3px; } .plot i { flex: 1; border-radius: 4px; background: linear-gradient(#ff375f,#ff375f66); transition: height .3s; }
 .foot { margin: 0 18px 18px; font-size: 13.5px; line-height: 1.45; color: var(--label2); }
 
 /* The tool wheel, as on the iPad */
-.ring-apps { width: fit-content; max-width: 100%; margin: 0 auto 26px; padding: 3px; display: flex; border-radius: 20px; background: var(--cell); } .ring-apps button { padding: 7px 16px; border: 0; border-radius: 17px; background: none; color: var(--label2); font: inherit; font-size: 14px; font-weight: 550; transition: background .25s, color .25s; } .ring-apps [aria-selected="true"] { background: var(--tint); color: #fff; }
+.ring-apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 26px; }
+.ring-apps button { height: 38px; padding: 0 15px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 19px; background: var(--cell); color: var(--label2); font: inherit; font-size: 14px; font-weight: 550; transition: background .25s, color .25s; } .ring-apps button:hover { background: var(--cell2); }
+.ring-apps [aria-selected="true"], .ring-apps [aria-selected="true"]:hover { background: var(--tint); color: #fff; } .ring-apps .symbol { width: 17px; height: 17px; }
+.app-icon { flex: none; width: var(--s, 20px); height: var(--s, 20px); border-radius: 24%; object-fit: contain; } .app-icon.none { background: var(--cell2); }
 .ring-stage { display: grid; grid-template-columns: 350px 1fr; align-items: center; gap: 26px; margin-bottom: 24px; }
 .ring { position: relative; width: 350px; height: 350px; animation: ring var(--bouncy-t) var(--bouncy); } @keyframes ring { from { transform: scale(.86); opacity: 0; } }
 .ring::before { content: ""; position: absolute; inset: calc(50% - 132px); border: 2px solid color-mix(in srgb, var(--tint), transparent 65%); border-radius: 50%; }
@@ -115,6 +123,8 @@ button.row:hover { background: #242427; } button.row:active { background: #3a3a3
 .seat:hover { transform: scale(1.08); } .seat[aria-pressed="true"] { transform: scale(1.12); box-shadow: inset 0 0 0 3px #fff, 0 3px 14px #0006; } .seat[data-opens]::after { content: ""; position: absolute; inset: -5px; border: 2px solid color-mix(in srgb, var(--tint), transparent 30%); border-radius: 50%; }
 .hub { left: 50%; top: 50%; width: 104px; height: 104px; gap: 4px; background: #17171a; box-shadow: inset 0 0 0 3px var(--tint); font-size: 16px; font-weight: 650; }
 .ring-side .group { margin-bottom: 14px; } .ring-side { display: grid; scroll-margin-bottom: 110px; } .ring-side .foot { text-align: center; }
+.seat[data-empty] { background: var(--cell); color: var(--label3); box-shadow: inset 0 0 0 1px #ffffff1f; } .seat[data-empty]:hover { color: #fff; } .hub .app-icon { --s: 34px; } .hub:has(.app-icon) { font-size: 12.5px; line-height: 1.15; } .hub > span { max-width: 84px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ring-actions { margin-bottom: 24px; } .kind { display: flex; padding: 3px; border-radius: 12px; background: #0e0e10; } .kind button { padding: 6px 13px; border: 0; border-radius: 9px; background: none; color: var(--label2); font: inherit; font-size: 14px; } .kind [aria-pressed="true"] { background: #48484a; color: #fff; }
 .keys { max-width: 100%; padding: 7px 12px; border: 0; border-radius: 10px; background: var(--cell2); color: #fff; font: inherit; font-size: 14px; } .keys:hover { background: #3a3a3c; } .keys:focus { background: var(--blue); }
 
 /* Pages behind Settings */

@@ -17,6 +17,7 @@ pub mod net;
 pub mod pairing;
 pub mod paths;
 pub mod platform;
+pub mod profiles;
 pub mod protocol;
 pub mod relay;
 pub mod ring;

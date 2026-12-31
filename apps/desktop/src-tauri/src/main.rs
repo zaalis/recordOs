@@ -6,6 +6,9 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use vp_agent::agent::Agent;
 use vp_agent::config::Settings;
+use vp_agent::paths::data_dir;
+use vp_agent::platform::apps;
+use vp_agent::profiles;
 use vp_agent::store::Permission;
 
 type SharedAgent = Arc<Agent>;
@@ -196,6 +199,117 @@ fn set_ring(
     json(vp_agent::ring::edit(items).map_err(|error| error.to_string())?)
 }
 
+fn text_error(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+/// Files, icons and Windows dialogs must not hold up the window.
+async fn aside<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(text_error)?
+}
+
+fn owner(window: &tauri::WebviewWindow) -> isize {
+    window.hwnd().map_or(0, |handle| handle.0 as isize)
+}
+
+/// Punctuation keys as they are printed on this keyboard (`;` in France is not `;` elsewhere).
+#[tauri::command]
+fn key_names() -> std::collections::BTreeMap<u16, String> {
+    (186..=226)
+        .filter_map(|code| Some((code, vp_agent::platform::system::key_name(code)?)))
+        .collect()
+}
+
+#[tauri::command]
+fn get_profiles() -> Vec<profiles::Profile> {
+    profiles::load()
+}
+
+/// The programs found on this PC, without their icons.
+#[tauri::command]
+async fn list_apps() -> Result<Vec<apps::App>, String> {
+    aside(|| Ok(apps::list())).await
+}
+
+#[tauri::command]
+async fn app_icon(path: String) -> Result<Option<apps::Icon>, String> {
+    aside(|| Ok(apps::icon(path))).await
+}
+
+#[tauri::command]
+async fn choose_app(window: tauri::WebviewWindow) -> Result<Option<apps::App>, String> {
+    let owner = owner(&window);
+    aside(move || Ok(apps::ask_program(owner))).await
+}
+
+#[tauri::command]
+async fn add_profile(name: String, exe: String, path: String) -> Result<profiles::Profile, String> {
+    aside(move || {
+        let (icon, tint) = match apps::icon(path) {
+            Some(icon) => (Some(icon.png), icon.tint),
+            None => (None, profiles::tint_of(&[])),
+        };
+        profiles::create(&data_dir(), &name, &exe, &tint, icon).map_err(text_error)
+    })
+    .await
+}
+
+#[tauri::command]
+fn rename_profile(id: String, name: String) -> Result<(), String> {
+    profiles::rename(&data_dir(), &id, &name).map_err(text_error)
+}
+
+#[tauri::command]
+fn remove_profile(id: String) -> Result<(), String> {
+    profiles::remove(&data_dir(), &id).map_err(text_error)
+}
+
+/// Saves a ring where the user chooses. `false` when they change their mind.
+#[tauri::command]
+async fn export_profile(window: tauri::WebviewWindow, id: String) -> Result<bool, String> {
+    let owner = owner(&window);
+    aside(move || {
+        let package = profiles::export(&data_dir(), &id).map_err(text_error)?;
+        let bytes = serde_json::to_vec_pretty(&package).map_err(text_error)?;
+        let Some(path) = apps::ask_save(owner, package.file_name()) else {
+            return Ok(false);
+        };
+        std::fs::write(path, bytes).map_err(text_error)?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Reads a shared ring and says what it would replace; nothing is installed yet.
+#[tauri::command]
+async fn open_profile(window: tauri::WebviewWindow) -> Result<Option<serde_json::Value>, String> {
+    let owner = owner(&window);
+    aside(move || {
+        let Some(path) = apps::ask_ring(owner) else {
+            return Ok(None);
+        };
+        if path.metadata().map_err(text_error)?.len() > profiles::MAX_FILE {
+            return Err("Ce fichier n’est pas une roue Record OS.".into());
+        }
+        let bytes = std::fs::read(path).map_err(text_error)?;
+        let package = profiles::Package::parse(&bytes).map_err(text_error)?;
+        let replaces = profiles::replaced_by(&data_dir(), &package);
+        Ok(Some(
+            serde_json::json!({ "package": package, "replaces": replaces }),
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+fn import_profile(package: profiles::Package) -> Result<String, String> {
+    profiles::import(&data_dir(), package).map_err(text_error)
+}
+
 /// The installed app has no console: its log goes to `logs` in the data folder, one file a day,
 /// five days kept, so that a cut can be explained afterwards.
 fn start_log() {
@@ -283,6 +397,17 @@ fn main() {
             get_ring,
             set_ring,
             get_look,
+            key_names,
+            get_profiles,
+            list_apps,
+            app_icon,
+            choose_app,
+            add_profile,
+            rename_profile,
+            remove_profile,
+            export_profile,
+            open_profile,
+            import_profile,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Record OS");

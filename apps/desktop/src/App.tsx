@@ -215,7 +215,7 @@ function Pairing({ status, start }: { status: AgentStatus; start: () => Promise<
       <section className="dialog scan" role="dialog" aria-modal="true" aria-labelledby="scan-title">
         <h2 id="scan-title">Scannez ce QR code</h2>
         <img src={`data:image/svg+xml,${encodeURIComponent(info.qrSvg)}`} alt="QR code de jumelage" />
-        <p>Sur l’iPad : Jumelage, votre PC, puis « Le code ne marche pas ? »</p>
+        <p>Sur l’iPad : Jumelage, puis « Scanner le QR code »</p>
         <Button autoFocus onClick={() => setScan(false)}>Fermer</Button>
       </section></div>}
   </>;

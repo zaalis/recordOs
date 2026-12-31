@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const MAX_ITEMS: usize = 128;
+/// Enough for a full ring in every application; the bytes are what the iPad can take in one message.
+const MAX_ITEMS: usize = 512;
+const MAX_BYTES: usize = 48 * 1024;
 const MAX_ID: usize = 40;
 const MAX_LABEL: usize = 24;
 const MAX_KEYS: usize = 4;
@@ -20,7 +22,7 @@ pub struct Shortcut {
     pub source: Option<String>,
 }
 
-fn plain(id: &str, extra: &[u8]) -> bool {
+pub(crate) fn plain(id: &str, extra: &[u8]) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID
         && id
@@ -38,22 +40,32 @@ pub struct Ring {
     pub items: BTreeMap<String, Shortcut>,
 }
 
+impl Shortcut {
+    pub fn valid(&self) -> bool {
+        self.source.as_deref().is_none_or(|source| plain(source, b":"))
+            && !self.label.is_empty()
+            && self.label.chars().count() <= MAX_LABEL
+            && !self.label.chars().any(char::is_control)
+            && (self.source.is_some() || !self.keys.is_empty())
+            && self.keys.len() <= MAX_KEYS
+            && self.keys.iter().all(|key| (8..=254).contains(key))
+    }
+}
+
 impl Ring {
     pub fn valid(&self) -> bool {
         self.updated <= 9_000_000_000_000
             && self.items.len() <= MAX_ITEMS
-            && self.items.iter().all(|(id, shortcut)| {
-                plain(id, b"")
-                    && shortcut.source.as_deref().is_none_or(|source| plain(source, b":"))
-                    && !shortcut.label.is_empty()
-                    && shortcut.label.chars().count() <= MAX_LABEL
-                    && !shortcut.label.chars().any(char::is_control)
-                    && (shortcut.source.is_some() || !shortcut.keys.is_empty())
-                    && shortcut.keys.len() <= MAX_KEYS
-                    && shortcut.keys.iter().all(|key| (8..=254).contains(key))
-            })
+            && self
+                .items
+                .iter()
+                .all(|(id, shortcut)| plain(id, b"") && shortcut.valid())
+            && serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_BYTES)
     }
 }
+
+/// The window, the iPad and an import may all write the ring: one at a time.
+static WRITING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 fn file(directory: &Path) -> std::path::PathBuf {
     directory.join("ring.json")
@@ -79,15 +91,30 @@ pub fn load() -> Ring {
     load_from(&crate::paths::data_dir())
 }
 
+/// Takes the iPad's ring if it is newer than the one here.
+pub fn receive(directory: &Path, ring: &Ring) -> std::io::Result<bool> {
+    let _writing = WRITING.lock();
+    if ring.updated <= load_from(directory).updated {
+        return Ok(false);
+    }
+    save_to(directory, ring).map(|()| true)
+}
+
 /// An edit made on this PC: it is newer than whatever was there.
-pub fn edit(items: BTreeMap<String, Shortcut>) -> std::io::Result<Ring> {
-    let directory = crate::paths::data_dir();
-    let ring = Ring {
-        updated: crate::util::now_ms().max(load_from(&directory).updated + 1),
-        items,
-    };
-    save_to(&directory, &ring)?;
+pub fn change(
+    directory: &Path,
+    edit: impl FnOnce(&mut BTreeMap<String, Shortcut>),
+) -> std::io::Result<Ring> {
+    let _writing = WRITING.lock();
+    let mut ring = load_from(directory);
+    edit(&mut ring.items);
+    ring.updated = crate::util::now_ms().max(ring.updated + 1);
+    save_to(directory, &ring)?;
     Ok(ring)
+}
+
+pub fn edit(items: BTreeMap<String, Shortcut>) -> std::io::Result<Ring> {
+    change(&crate::paths::data_dir(), |current| *current = items)
 }
 
 #[cfg(test)]
