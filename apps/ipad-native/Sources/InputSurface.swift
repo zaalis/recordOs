@@ -120,14 +120,14 @@ final class InputController: ObservableObject {
     }
 
     /// The Pencil moves over the ring: holding on a section opens it, on the centre goes back.
-    func point(at point: CGPoint) {
+    func point(at point: CGPoint, silent: Bool = false) {
         guard let center = wheel?.center, let page else { return }
         wheel?.pointer = point
         let under = target(at: point)
         if case .seat(let index) = under { wheel?.highlight = index } else { wheel?.highlight = nil }
         if under != felt {
             felt = under
-            if under != .outside { onTick?(point) }
+            if under != .outside, !silent { onTick?(point) }
         }
         let resting = WheelGeometry.resting(at: point, center: center, count: page.items.count)
         guard resting != hovered else { return }
@@ -345,14 +345,6 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
         catcher.onText = { [weak controller] text in MainActor.assumeIsolated { controller?.type(text) } }
         catcher.onDelete = { [weak controller] in MainActor.assumeIsolated { controller?.tap(8) } }
         addSubview(catcher)
-        controller.onTick = { [weak self] point in
-            guard let self else { return }
-            PencilHaptics.tick(at: self.convert(point, to: nil))
-        }
-        controller.onPress = { [weak self] point in
-            guard let self else { return }
-            PencilHaptics.press(at: self.convert(point, to: nil))
-        }
         for swipe in swipes {
             swipe.addTarget(self, action: #selector(swiped))
             addGestureRecognizer(swipe)

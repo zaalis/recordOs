@@ -812,10 +812,7 @@ private struct SessionView: View {
 
     private var toolbar: some View {
         VStack(spacing: 6) {
-            key(toolbarRight ? "sidebar.right" : "sidebar.left", localized("Masquer", "Hide")) {
-                glow = true
-                withAnimation(.smooth) { shown = false }
-            }
+            key(toolbarRight ? "sidebar.right" : "sidebar.left", localized("Masquer", "Hide"), action: hide)
             Group {
                 key("house", localized("Accueil", "Home"), action: home)
                 key("circle.grid.cross", localized("Roue", "Wheel")) { controller.openWheel(at: nil) }
@@ -845,6 +842,17 @@ private struct SessionView: View {
         .padding(6)
         .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .padding(10)
+        .contentShape(Rectangle())
+        // Sliding it back towards its edge puts it away, as sliding it in brought it.
+        .highPriorityGesture(DragGesture(minimumDistance: 16).onChanged { value in
+            let outward = toolbarRight ? value.translation.width : -value.translation.width
+            if shown, outward > 24, outward > abs(value.translation.height) { hide() }
+        })
+    }
+
+    private func hide() {
+        glow = true
+        withAnimation(.smooth) { shown = false }
     }
 
     /// All that remains of the hidden toolbar: a sliver on the edge of the screen, almost invisible.

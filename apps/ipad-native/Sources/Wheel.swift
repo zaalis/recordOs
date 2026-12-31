@@ -709,7 +709,6 @@ private struct EditedSeat: Identifiable {
 struct WheelView: View {
     @ObservedObject var controller: InputController
     @State private var edited: EditedSeat?
-    @State private var touched: Date?
 
     var body: some View {
         ZStack {
@@ -748,38 +747,14 @@ struct WheelView: View {
                     .accessibilityAction { controller.choose(item) }
             }
         }
-        .contentShape(Rectangle())
-        .gesture(stroke(page))
-        .onContinuousHover(coordinateSpace: .local) { phase in
-            if case .active(let location) = phase {
-                controller.point(at: location)
-            } else {
-                controller.disarm()
+        .overlay {
+            RingSurface(controller: controller) { index in
+                guard page.items.indices.contains(index) else { return }
+                edited = EditedSeat(page: page.id, index: index, item: page.items[index])
             }
         }
         .ignoresSafeArea()
         .transition(.opacity)
-    }
-
-    /// Tap a seat, or slide from the centre towards it. Holding a tool edits its shortcut.
-    private func stroke(_ page: WheelPage) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                if touched == nil { touched = value.time }
-                controller.point(at: value.location)
-            }
-            .onEnded { value in
-                let held = touched.map { value.time.timeIntervalSince($0) > 0.6 } ?? false
-                touched = nil
-                let still = hypot(value.translation.width, value.translation.height) < 10
-                if held, still, case .seat(let index) = controller.target(at: value.location),
-                   page.items.indices.contains(index) {
-                    controller.disarm()
-                    edited = EditedSeat(page: page.id, index: index, item: page.items[index])
-                } else {
-                    controller.lift(at: value.location)
-                }
-            }
     }
 
     private func isCurrent(_ item: WheelItem) -> Bool {
@@ -1169,5 +1144,93 @@ struct RingSettings: View {
         }
         .contentShape(Circle())
         .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+    }
+}
+
+/// Takes the Pencil and the fingers while the ring is up, and clicks under the Pencil.
+/// iPadOS only plays a Pencil haptic for the view the Pencil is on, so this one view does both.
+private struct RingSurface: UIViewRepresentable {
+    let controller: InputController
+    /// A seat was held still: its shortcut is to be edited.
+    let edit: (Int) -> Void
+
+    func makeUIView(context: Context) -> RingPad { RingPad(controller) }
+    func updateUIView(_ uiView: RingPad, context: Context) { uiView.edit = edit }
+}
+
+private final class RingPad: UIView {
+    private let controller: InputController
+    var edit: ((Int) -> Void)?
+    private var feedback: UIFeedbackGenerator?
+    private var start: (point: CGPoint, time: TimeInterval)?
+
+    init(_ controller: InputController) {
+        self.controller = controller
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
+        controller.onTick = { [weak self] point in self?.click(at: point) }
+        controller.onPress = { [weak self] point in
+            // Two clicks. The ring may be closing: it stays on screen long enough for the second.
+            self?.click(at: point)
+            Task {
+                try? await Task.sleep(for: .milliseconds(90))
+                self?.click(at: point)
+            }
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    private func click(at point: CGPoint) {
+        guard PencilHaptics.enabled else { return }
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else if #available(iOS 17.5, *) {
+            let generator = feedback as? UICanvasFeedbackGenerator ?? UICanvasFeedbackGenerator(view: self)
+            feedback = generator
+            generator.alignmentOccurred(at: point)
+            generator.prepare()
+        }
+    }
+
+    @objc private func hover(_ event: UIHoverGestureRecognizer) {
+        if event.state == .began || event.state == .changed {
+            controller.point(at: event.location(in: self))
+        } else {
+            controller.disarm()
+        }
+    }
+
+    // Tap a seat, or slide from the centre towards it. Holding a tool edits its shortcut.
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard start == nil, let touch = touches.first else { return }
+        let point = touch.location(in: self)
+        start = (point, touch.timestamp)
+        // Landing is the start of a press, which clicks on its own when the tip lifts.
+        controller.point(at: point, silent: true)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = touches.first { controller.point(at: touch.location(in: self)) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let start, let touch = touches.first else { return }
+        self.start = nil
+        let point = touch.location(in: self)
+        let held = touch.timestamp - start.time > 0.6
+        let still = hypot(point.x - start.point.x, point.y - start.point.y) < 10
+        if held, still, case .seat(let index) = controller.target(at: point) {
+            controller.disarm()
+            edit?(index)
+        } else {
+            controller.lift(at: point)
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        start = nil
+        controller.disarm()
     }
 }

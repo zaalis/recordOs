@@ -72,25 +72,6 @@ enum PencilHaptics {
     private static var generator: UIFeedbackGenerator?
     private static weak var host: UIWindow?
 
-    /// One light tick, at this place in the window.
-    static func tick(at point: CGPoint) {
-        guard enabled, let window = keyWindow else { return }
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            UISelectionFeedbackGenerator().selectionChanged()
-        } else if #available(iOS 17.5, *) {
-            canvas(on: window).alignmentOccurred(at: point)
-        }
-    }
-
-    /// Two clicks in a row: a seat of the ring was pressed or entered.
-    static func press(at point: CGPoint) {
-        tick(at: point)
-        Task {
-            try? await Task.sleep(for: .milliseconds(90))
-            tick(at: point)
-        }
-    }
-
     /// A firmer one, to feel that haptics are on.
     static func confirm() {
         guard enabled, let window = keyWindow else { return }
