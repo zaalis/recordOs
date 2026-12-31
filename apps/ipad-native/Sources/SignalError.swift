@@ -10,6 +10,7 @@ struct SignalError: LocalizedError {
         let pair: (String, String)
         switch code {
         case "qr": pair = ("Caméra indisponible ou QR invalide.", "Camera unavailable or invalid QR.")
+        case "absent": pair = ("PC introuvable. Mettez-le sur le même Wi‑Fi ou branchez le câble.", "PC not found. Use the same Wi‑Fi or plug in the cable.")
         case "wrong_code": pair = ("Code incorrect. Relancez le jumelage sur l’iPad.", "Wrong code. Start pairing again on your iPad.")
         case "code": pair = ("Entrez les six chiffres du PC.", "Enter the six digits from the PC.")
         case "version": pair = ("Version incompatible.", "Incompatible version.")

@@ -272,6 +272,8 @@ struct PairView: View {
     @State private var selectedPC: PC?
     @State private var code = ""
     @State private var scanning = false
+    /// A scanned PC that has not shown up on the network yet.
+    @State private var search: Task<Void, Never>?
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -279,7 +281,7 @@ struct PairView: View {
             VStack(spacing: 24) {
                 PageTitle(text: localized("Jumelage", "Pairing"))
                 if let error = model.error { Text(error).foregroundStyle(.red).multilineTextAlignment(.center) }
-                if model.busy {
+                if model.busy || search != nil {
                     waiting
                 } else if let pc = selectedPC {
                     entry(pc)
@@ -296,6 +298,7 @@ struct PairView: View {
         .onAppear { nearby.start() }
         .onDisappear {
             nearby.stop()
+            stopSearch()
             code = ""
         }
     }
@@ -309,8 +312,10 @@ struct PairView: View {
             ProgressView().padding(8)
             Text(model.pending == nil ? localized("Connexion au PC…", "Connecting to PC…")
                  : localized("Autorisez la connexion sur le PC.", "Allow the connection on the PC.")).foregroundStyle(Theme.muted)
-            Button(localized("Annuler", "Cancel")) { model.disconnect() }
-                .buttonStyle(PrimaryButton(quiet: true)).padding(.top, 14)
+            Button(localized("Annuler", "Cancel")) {
+                if search != nil { stopSearch() } else { model.disconnect() }
+            }
+            .buttonStyle(PrimaryButton(quiet: true)).padding(.top, 14)
         }
         .padding(.top, 40)
     }
@@ -345,7 +350,7 @@ struct PairView: View {
                 .disabled(code.count != 6)
             }
             .padding(.top, 14)
-            Button(localized("Le code ne marche pas ?", "Code not working?")) {
+            Button(localized("Scanner le QR code", "Scan the QR code")) {
                 typing = false
                 scanning = true
             }
@@ -361,7 +366,24 @@ struct PairView: View {
 
     private var list: some View {
         let others = nearby.computers.filter { $0.id != cable.peer?.id }
-        return Group_ {
+        return VStack(spacing: 24) {
+            computers(others)
+            // No PC to pick first: the QR code says which one it is.
+            Group_ {
+                Button {
+                    model.error = nil
+                    scanning = true
+                } label: {
+                    SettingRow(title: localized("Scanner le QR code", "Scan the QR code"), symbol: "qrcode.viewfinder",
+                               color: Theme.blue, last: true) { Chevron() }
+                }
+                .buttonStyle(RowButton())
+            }
+        }
+    }
+
+    private func computers(_ others: [PC]) -> some View {
+        Group_ {
             if let peer = cable.peer { row(peer, symbol: "cable.connector", state: localized("Câble USB", "USB cable")) }
             ForEach(others) { row($0, symbol: "wifi", state: localized("Wi‑Fi local", "Local Wi‑Fi")) }
             SettingRow(title: localized("Recherche de PC…", "Searching for PCs…"), last: true) { ProgressView() }
@@ -391,13 +413,33 @@ struct PairView: View {
 
     /// The QR code names a PC by its key: only one that is really here, with that key, is opened.
     private func scanned(_ raw: String?) {
-        let known = [selectedPC, cable.peer].compactMap { $0 } + nearby.computers
-        guard let raw, let link = try? PairLink(raw), let pc = known.first(where: { $0.fingerprint == link.fingerprint }) else {
+        guard let raw, let link = try? PairLink(raw) else {
             model.report(SignalError("qr"))
             return
         }
         code = ""
-        model.connect(pc, proof: PairProof(kind: .qr, secret: link.token))
+        model.error = nil
+        stopSearch()
+        search = Task {
+            // Just after the page opens, the PC may still be on its way.
+            for _ in 0..<40 {
+                let known = [selectedPC, cable.peer].compactMap { $0 } + nearby.computers
+                if let pc = known.first(where: { $0.fingerprint == link.fingerprint }) {
+                    search = nil
+                    model.connect(pc, proof: PairProof(kind: .qr, secret: link.token))
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+            }
+            search = nil
+            model.report(SignalError("absent"))
+        }
+    }
+
+    private func stopSearch() {
+        search?.cancel()
+        search = nil
     }
 }
 
@@ -640,7 +682,7 @@ private struct SessionSettings: View {
             ])
             ChoiceRow(title: localized("Application", "Application"), selection: $profile,
                       options: [("auto", localized("Automatique", "Automatic"))]
-                        + CreativeApp.allCases.filter { $0 != .other }.map { ($0.rawValue, $0.title) })
+                        + (CreativeApp.builtIn + RingProfiles.list().map(CreativeApp.custom)).map { ($0.rawValue, $0.title) })
             SwitchRow(title: localized("Barre d’outils à droite (gaucher)", "Toolbar on the right (left-handed)"),
                       last: true, isOn: $toolbarRight)
         }
@@ -775,6 +817,9 @@ private struct SessionView: View {
             .onChange(of: model.appContext) { _, value in controller.follow(model.detected, value) }
             .onChange(of: profile) { _, _ in controller.follow(model.detected, model.appContext) }
             .onReceive(NotificationCenter.default.publisher(for: WheelStore.changed)) { _ in
+                controller.refresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: RingProfiles.changed)) { _ in
                 controller.refresh()
             }
     }

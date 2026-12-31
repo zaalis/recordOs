@@ -192,6 +192,12 @@ final class InputController: ObservableObject {
         run(action)
     }
 
+    /// A seat of the user's own ring with nothing in it: there is something to choose, not to run.
+    func isFree(_ index: Int) -> Bool {
+        guard let page, page.items.indices.contains(index) else { return false }
+        return page.items[index].isFree
+    }
+
     func choose(seat index: Int) {
         guard let page, page.items.indices.contains(index) else { return }
         choose(page.items[index])

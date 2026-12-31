@@ -168,7 +168,26 @@ enum Translations {
     Version incompatible.|Versión incompatible.|Version nicht kompatibel.
     Code à saisir|Código|Code eingeben
     Même nombre sur le PC ?|¿El mismo número en el PC?|Gleiche Zahl am PC?
-    Le code ne marche pas ?|¿El código no funciona?|Code funktioniert nicht?
+    Scanner le QR code|Escanear el código QR|QR-Code scannen
+    PC introuvable. Mettez-le sur le même Wi‑Fi ou branchez le câble.|PC no encontrado. Usa la misma Wi‑Fi o conecta el cable.|PC nicht gefunden. Gleiches WLAN nutzen oder Kabel einstecken.
+    Place libre|Lugar libre|Freier Platz
+    Vider cette place|Vaciar este lugar|Platz leeren
+    Dossier|Carpeta|Ordner
+    Supprimer le dossier|Eliminar la carpeta|Ordner löschen
+    Personnalisé|Personalizado|Eigener
+    Nom|Nombre|Name
+    Touche|Tecla|Taste
+    Copier|Copiar|Kopieren
+    Coller|Pegar|Einfügen
+    Couper|Cortar|Ausschneiden
+    Nouveau|Nuevo|Neu
+    Ouvrir|Abrir|Öffnen
+    Imprimer|Imprimir|Drucken
+    Zoom avant|Acercar|Vergrößern
+    Zoom arrière|Alejar|Verkleinern
+    Onglet suivant|Pestaña siguiente|Nächster Tab
+    Fermer l’onglet|Cerrar pestaña|Tab schließen
+    Plein écran|Pantalla completa|Vollbild
     Scannez le QR code du PC|Escanea el código QR del PC|QR-Code am PC scannen
     Style des icônes|Estilo de los iconos|Symbolstil
     Teinte|Tono|Farbton

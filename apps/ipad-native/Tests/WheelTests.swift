@@ -178,4 +178,98 @@ final class WheelTests: XCTestCase {
         let item: [String: Any] = ["label": "Test", "keys": [Int](), "use": "../x"]
         XCTAssertNil(RingDocument(message: ["updated": 1, "items": ["maya.object.2": item]]))
     }
+
+    // MARK: Programs added on the PC
+
+    /// Works on a PC of its own, then puts the settings back.
+    private func withPC(_ body: () throws -> Void) rethrows {
+        let defaults = UserDefaults.standard
+        let selected = defaults.string(forKey: "selectedRing")
+        let keys = ["ringDocument", "ringProfiles", "ringIcons"].map { $0 + ".profiles-test" }
+        keys.forEach(defaults.removeObject)
+        defaults.set(keys[0], forKey: "selectedRing")
+        defer {
+            keys.forEach(defaults.removeObject)
+            defaults.set(selected, forKey: "selectedRing")
+        }
+        try body()
+    }
+
+    private let figma: [String: Any] = ["id": "x0a1b2c3d", "name": "Figma", "tint": "#a259ff"]
+
+    func testAProgramOfThePCHasItsRing() throws {
+        try withPC {
+            XCTAssertNil(CreativeApp(rawValue: "x0a1b2c3d"))
+            RingProfiles.receive(["t": "ring.profiles", "profiles": [figma]])
+            let app = try XCTUnwrap(CreativeApp(rawValue: "x0a1b2c3d"))
+            XCTAssertEqual(app.title, "Figma")
+            XCTAssertEqual(CreativeApp.current(choice: "auto", detected: app), app)
+            let items: [String: [String: Any]] = [
+                "x0a1b2c3d.main.0": ["label": "Copier", "keys": [17, 67]],
+                "x0a1b2c3d.main.2": ["label": "Vue", "keys": [Int](), "use": "folder"],
+                "x0a1b2c3d.f2.1": ["label": "Zoom", "keys": [90]]
+            ]
+            let received = try XCTUnwrap(RingDocument(message: ["t": "ring.config", "updated": 5, "items": items]))
+            XCTAssertNil(WheelStore.merge(received))
+
+            let menu = try XCTUnwrap(WheelCatalog.menu(app: app, context: nil, brushes: []))
+            XCTAssertEqual(menu.start, ["x0a1b2c3d.main"])
+            let root = WheelStore.applied(to: try XCTUnwrap(menu.pages[menu.start[0]]))
+            XCTAssertEqual(root.items.count, 8)
+            XCTAssertEqual(root.items[0], .key("Copier", "doc.on.doc", [17, 67]))
+            XCTAssertTrue(root.items[1].isFree)
+            XCTAssertEqual(root.items[2].opens, "x0a1b2c3d.f2")
+            let folder = WheelStore.applied(to: try XCTUnwrap(menu.pages["x0a1b2c3d.f2"]))
+            XCTAssertEqual(folder.title, "Vue")
+            XCTAssertEqual(folder.items[1].action, .keys([[90]]))
+
+            // Resetting concerns the applications that have an original ring.
+            WheelStore.set(Shortcut(label: "Go", keys: [17, 87]), page: "maya.object", seat: 2)
+            WheelStore.reset()
+            XCTAssertEqual(WheelStore.document().items.count, 3)
+            // A folder goes with what it holds.
+            WheelStore.set(nil, page: "x0a1b2c3d.main", seat: 2)
+            XCTAssertEqual(Array(WheelStore.document().items.keys), ["x0a1b2c3d.main.0"])
+
+            // Removed on the PC: no ring any more.
+            RingProfiles.receive(["t": "ring.profiles", "profiles": [[String: Any]]()])
+            XCTAssertNil(CreativeApp(rawValue: "x0a1b2c3d"))
+        }
+    }
+
+    func testOnlySoundProgramsAreTaken() {
+        withPC {
+            var bad: [[String: Any]] = []
+            for (field, value) in [("id", "blender"), ("id", "x0a1b2c3"), ("name", ""), ("name", "a\nb"), ("tint", "red")] {
+                var entry = figma
+                entry[field] = value
+                bad.append(entry)
+            }
+            RingProfiles.receive(["profiles": bad + [figma]])
+            XCTAssertEqual(RingProfiles.list().map(\.name), ["Figma"])
+        }
+    }
+
+    func testTheIconOfAProgramIsKept() throws {
+        try withPC {
+            RingProfiles.receive(["profiles": [figma]])
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+                UIColor.red.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            }
+            let png = try XCTUnwrap(image.pngData()).base64EncodedString()
+            RingProfiles.receiveIcon(["id": "x0a1b2c3d", "png": "not a picture"])
+            XCTAssertNil(RingProfiles.icon("x0a1b2c3d"))
+            RingProfiles.receiveIcon(["id": "xffffffff", "png": png])
+            XCTAssertNil(RingProfiles.icon("xffffffff"))
+            RingProfiles.receiveIcon(["id": "x0a1b2c3d", "png": png])
+            XCTAssertNotNil(RingProfiles.icon("x0a1b2c3d"))
+        }
+    }
+
+    func testBadgesNameEveryKey() {
+        XCTAssertEqual(WheelCatalog.badge(.keys([[17, 16, 90]])), "Ctrl + Shift + Z")
+        XCTAssertEqual(WheelCatalog.badge(.keys([[122], [97], [46]])), "F11 Num 1 Del")
+        for key in WheelCatalog.keys { XCTAssertTrue(Shortcut(label: key.name, keys: [key.code]).valid, key.name) }
+    }
 }

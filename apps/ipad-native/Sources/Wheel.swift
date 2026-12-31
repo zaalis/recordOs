@@ -1,12 +1,41 @@
 import SwiftUI
 
 /// The application the wheel and the toolbar are shaped for.
-enum CreativeApp: String, CaseIterable, Identifiable {
+enum CreativeApp: Hashable, Identifiable {
     case blender, houdini, maya, zbrush, photoshop, other
+    /// A program the user added on the PC.
+    case custom(RingProfile)
+
+    /// Those with a ring of their own.
+    static let builtIn: [CreativeApp] = [.blender, .houdini, .maya, .zbrush, .photoshop]
+
+    /// The name used by the PC and in the settings.
+    var rawValue: String {
+        switch self {
+        case .blender: return "blender"
+        case .houdini: return "houdini"
+        case .maya: return "maya"
+        case .zbrush: return "zbrush"
+        case .photoshop: return "photoshop"
+        case .other: return "other"
+        case .custom(let profile): return profile.id
+        }
+    }
+
+    init?(rawValue: String) {
+        if let known = (Self.builtIn + [.other]).first(where: { $0.rawValue == rawValue }) {
+            self = known
+        } else if let profile = RingProfiles.find(rawValue) {
+            self = .custom(profile)
+        } else {
+            return nil
+        }
+    }
 
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .custom(let profile): return profile.name
         case .blender: return "Blender"
         case .houdini: return "Houdini"
         case .maya: return "Maya"
@@ -19,6 +48,7 @@ enum CreativeApp: String, CaseIterable, Identifiable {
     /// The application's own colour, behind the white icons of the ring.
     var tint: Color {
         switch self {
+        case .custom(let profile): return profile.color
         case .blender: return Color(red: 0.91, green: 0.49, blue: 0.05)
         case .houdini: return .orange
         case .maya: return Color(red: 0.05, green: 0.55, blue: 0.64)
@@ -37,7 +67,7 @@ enum CreativeApp: String, CaseIterable, Identifiable {
         switch self {
         case .houdini, .maya, .zbrush: return [70]
         case .photoshop: return [17, 48]
-        case .blender, .other: return [110]
+        case .blender, .other, .custom: return [110]
         }
     }
 
@@ -45,7 +75,7 @@ enum CreativeApp: String, CaseIterable, Identifiable {
     var redoKeys: [UInt16] {
         switch self {
         case .blender, .zbrush, .photoshop: return [17, 16, 90]
-        case .houdini, .maya, .other: return [17, 89]
+        case .houdini, .maya, .other, .custom: return [17, 89]
         }
     }
 }
@@ -178,6 +208,7 @@ enum WheelCatalog {
         case .maya: return maya
         case .zbrush: return zbrush
         case .photoshop: return photoshop
+        case .custom(let profile): return menu(of: profile)
         case .other: return nil
         }
     }
@@ -412,6 +443,10 @@ struct Shortcut: Codable, Equatable {
 
 /// The user's changes to the ring, shared with the PC: the newest edit wins.
 struct RingDocument: Codable, Equatable {
+    /// The same limits as on the PC, which refuses anything larger.
+    static let maxItems = 512
+    static let maxBytes = 48 * 1024
+
     var updated: Int64 = 0
     var items: [String: Shortcut] = [:]
 
@@ -435,7 +470,7 @@ struct RingDocument: Codable, Equatable {
         guard JSONSerialization.isValidJSONObject(fields),
               let data = try? JSONSerialization.data(withJSONObject: fields),
               let document = try? JSONDecoder().decode(RingDocument.self, from: data) else { return nil }
-        guard (0...9_000_000_000_000).contains(document.updated), document.items.count <= 128,
+        guard (0...9_000_000_000_000).contains(document.updated), document.items.count <= maxItems,
               document.items.allSatisfy({ id, item in (1...40).contains(id.utf8.count) && item.valid })
         else { return nil }
         self = document
@@ -497,6 +532,12 @@ extension WheelCatalog {
     }
 
     static func shortcuts(app: CreativeApp) -> [WheelChoice] {
+        if case .custom = app {
+            return common.map { label, symbol, keys in
+                WheelChoice(id: "keys:" + keys.map(String.init).joined(separator: "."), item: .key(label, symbol, keys),
+                            change: Shortcut(label: String(label.prefix(24)), keys: keys))
+            }
+        }
         var list: [(String, String, [UInt16])] = [
             (localized("Annuler", "Undo"), "arrow.uturn.backward", app.undoKeys),
             (localized("Rétablir", "Redo"), "arrow.uturn.forward", app.redoKeys)
@@ -513,11 +554,10 @@ extension WheelCatalog {
     static func badge(_ action: WheelAction) -> String? {
         guard case .keys(let steps) = action else { return nil }
         let names: [UInt16: String] = [8: "⌫", 9: "Tab", 13: "↩", 16: "Shift", 17: "Ctrl", 18: "Alt", 46: "Del",
-                                       110: "Num .", 188: ",", 190: "."]
+                                       91: "Win", 188: ",", 190: "."]
+            .merging(keys.filter { !(48...90).contains($0.code) }.map { ($0.code, $0.name) }) { known, _ in known }
         func name(_ code: UInt16) -> String {
             if let known = names[code] { return known }
-            if (96...105).contains(code) { return "Num \(code - 96)" }
-            if (112...123).contains(code) { return "F\(code - 111)" }
             return String(UnicodeScalar(UInt8(clamping: code)))
         }
         return steps.map { $0.map(name).joined(separator: " + ") }.joined(separator: " ")
@@ -528,10 +568,11 @@ extension WheelCatalog {
 enum WheelStore {
     static let changed = Notification.Name("ringChanged")
 
-    private static func key(_ pc: String?) -> String {
-        let selected = UserDefaults.standard.string(forKey: "selectedRing")
-        guard let pc else { return selected ?? "ringDocument" }
-        return "ringDocument." + pc
+    /// `kind` is what is kept for each PC: its ring, its programs or their icons.
+    static func key(_ pc: String?, _ kind: String = "ringDocument") -> String {
+        let selected = UserDefaults.standard.string(forKey: "selectedRing") ?? "ringDocument"
+        guard let pc else { return kind + selected.dropFirst("ringDocument".count) }
+        return kind + "." + pc
     }
 
     static func selectPC(_ fingerprint: String) {
@@ -559,18 +600,27 @@ enum WheelStore {
     static func set(_ change: Shortcut?, page: String, seat: Int, pc: String? = nil) {
         var document = document(pc)
         document.items["\(page).\(seat)"] = change
+        let owner = String(page.prefix { $0 != "." })
+        if RingProfile.isID(owner), page == owner + ".main", change?.use != RingProfile.folder {
+            // What a folder held goes with it.
+            document.items = document.items.filter { id, _ in !id.hasPrefix("\(owner).f\(seat).") }
+        }
         commit(document, pc)
     }
 
+    /// Puts the built-in applications back as they ship. The programs added on the PC keep their
+    /// shortcuts: they have no original to go back to.
     static func reset(pc: String? = nil) {
         var document = document(pc)
-        document.items = [:]
+        document.items = document.items.filter { id, _ in RingProfile.isID(String(id.prefix { $0 != "." })) }
         commit(document, pc)
     }
 
     private static func commit(_ edited: RingDocument, _ pc: String?) {
         var document = edited
         document.updated = max(Int64(Date().timeIntervalSince1970 * 1000), document.updated + 1)
+        guard document.items.count <= RingDocument.maxItems,
+              let size = try? JSONEncoder().encode(document).count, size <= RingDocument.maxBytes else { return }
         store(document, pc: pc)
         NotificationCenter.default.post(name: changed, object: nil)
     }
@@ -584,7 +634,9 @@ enum WheelStore {
 
     static func applied(to page: WheelPage, linked: Bool = true, pc: String? = nil) -> WheelPage {
         let custom = document(pc).items
-        let app = CreativeApp(rawValue: String(page.id.prefix { $0 != "." })) ?? .other
+        let owner = String(page.id.prefix { $0 != "." })
+        if RingProfile.isID(owner) { return WheelCatalog.filled(page, custom) }
+        let app = CreativeApp(rawValue: owner) ?? .other
         let reference = WheelCatalog.reference(app: app, linked: linked)
         let items = page.items.enumerated().map { seat -> WheelItem in
             var item = seat.element
@@ -717,7 +769,8 @@ struct WheelView: View {
             }
         }
         .sheet(item: $edited) { seat in
-            ChoiceSheet(title: seat.item.label, subtitle: controller.app.title, app: controller.app,
+            ChoiceSheet(title: seat.item.isFree ? localized("Place libre", "Free seat") : seat.item.label,
+                        subtitle: controller.app.title, app: controller.app, page: seat.page,
                         linked: controller.app != .blender || controller.context != nil, current: seat.item,
                         changed: WheelStore.document().items[seat.id] != nil) { change in
                 WheelStore.set(change, page: seat.page, seat: seat.index)
@@ -786,6 +839,7 @@ struct WheelView: View {
                 Image(systemName: "chevron.backward").font(.title3.weight(.bold))
                 Text(page.title).font(.caption.weight(.semibold))
             } else {
+                ProgramIcon(app: controller.app)
                 Text(controller.app.title).font(.headline)
                 Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }
@@ -805,16 +859,18 @@ struct WheelView: View {
     private func seat(_ item: WheelItem, tint: Color, highlighted: Bool, current: Bool) -> some View {
         VStack(spacing: 3) {
             Image(systemName: item.symbol).font(.title3.weight(.semibold))
-            Text(item.label)
-                .font(.caption2.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.65)
+            if !item.isFree {
+                Text(item.label)
+                    .font(.caption2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.65)
+            }
         }
         .padding(6)
         .frame(width: WheelGeometry.seat, height: WheelGeometry.seat)
-        .foregroundStyle(.white)
-        .background { SeatPlate(tint: tint) }
+        .foregroundStyle(.white.opacity(item.isFree ? 0.35 : 1))
+        .background { if item.isFree { Circle().fill(Theme.cell) } else { SeatPlate(tint: tint) } }
         .brightness(highlighted ? 0.12 : 0)
         .overlay(Circle().strokeBorder(Color.white.opacity(highlighted || current ? 1 : 0.14),
                                        lineWidth: highlighted || current ? 3 : 1))
@@ -847,6 +903,7 @@ private struct ChoiceSheet: View {
     let title: String
     let subtitle: String
     let app: CreativeApp
+    let page: String
     let linked: Bool
     let current: WheelItem
     let changed: Bool
@@ -857,13 +914,26 @@ private struct ChoiceSheet: View {
         let menu = WheelCatalog.reference(app: app, linked: linked)
         NavigationStack {
             List {
-                if let menu {
+                if case .custom(let profile) = app {
+                    if current.opens != nil {
+                        FolderName(current: current, save: choose)
+                    } else {
+                        ShortcutComposer(current: current, save: choose)
+                        if page == profile.root {
+                            let title = localized("Dossier", "Folder")
+                            section(title, [WheelChoice(id: "folder", item: .menu(title, "folder", ""),
+                                                        change: Shortcut(label: title, keys: [], use: RingProfile.folder))])
+                        }
+                        section(localized("Raccourcis", "Shortcuts"), WheelCatalog.shortcuts(app: app))
+                    }
+                } else if let menu {
+                    ShortcutComposer(current: current, save: choose)
                     section(localized("Menus", "Menus"), WheelCatalog.menus(in: menu))
                     section(localized("Outils", "Tools"), WheelCatalog.tools(in: menu))
                     section(localized("Raccourcis", "Shortcuts"), WheelCatalog.shortcuts(app: app))
                 }
                 if changed {
-                    Button(localized("Rétablir par défaut", "Restore default")) {
+                    Button(restore) {
                         pick(nil)
                         dismiss()
                     }
@@ -886,6 +956,19 @@ private struct ChoiceSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var restore: String {
+        if case .custom = app {
+            return current.opens == nil ? localized("Vider cette place", "Empty this seat")
+                : localized("Supprimer le dossier", "Delete the folder")
+        }
+        return localized("Rétablir par défaut", "Restore default")
+    }
+
+    private func choose(_ change: Shortcut) {
+        pick(change)
+        dismiss()
     }
 
     @ViewBuilder private func section(_ header: String, _ choices: [WheelChoice]) -> some View {
@@ -958,6 +1041,13 @@ struct RingSettings: View {
             if let menu { stage(menu) }
         }
         .onReceive(NotificationCenter.default.publisher(for: WheelStore.changed)) { _ in revision += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: RingProfiles.changed)) { _ in
+            // The program may have been renamed or removed on the PC.
+            if case .custom(let profile) = app, !programs.contains(profile) {
+                show(programs.first { $0.id == profile.id }.map(CreativeApp.custom) ?? .blender)
+            }
+            revision += 1
+        }
         .confirmationDialog(localized("Effacer les personnalisations de ce PC ?", "Erase the changes for this PC?"),
                             isPresented: $resetting, titleVisibility: .visible) {
             Button(localized("Tout réinitialiser", "Reset everything"), role: .destructive) {
@@ -967,9 +1057,9 @@ struct RingSettings: View {
         }
         .sheet(item: $edited) { seat in
             let id = seat.id
-            ChoiceSheet(title: seat.item.label,
+            ChoiceSheet(title: seat.item.isFree ? localized("Place libre", "Free seat") : seat.item.label,
                         subtitle: [app.title, computer?.name].compactMap { $0 }.joined(separator: " · "),
-                        app: app, linked: true, current: seat.item,
+                        app: app, page: seat.page, linked: true, current: seat.item,
                         changed: WheelStore.document(computer?.fingerprint).items[id] != nil) { change in
                 // The circles opened from this seat no longer exist.
                 if let level = levels.firstIndex(of: seat.page), children.indices.contains(level),
@@ -979,6 +1069,13 @@ struct RingSettings: View {
                 WheelStore.set(change, page: seat.page, seat: seat.index, pc: computer?.fingerprint)
             }
         }
+    }
+
+    private var programs: [RingProfile] { RingProfiles.list(computer?.fingerprint) }
+
+    private func show(_ item: CreativeApp) {
+        app = item
+        children = []
     }
 
     private var levels: [String] {
@@ -991,15 +1088,22 @@ struct RingSettings: View {
             if let computer {
                 Menu {
                     ForEach(model.computers) { item in
-                        Button(item.name) { pc = item.id }
+                        Button(item.name) {
+                            pc = item.id
+                            // Each PC has its own programs.
+                            if case .custom = app { show(.blender) }
+                        }
                     }
                 } label: { chip("desktopcomputer", computer.name) }
             }
             Menu {
-                ForEach(CreativeApp.allCases.filter { $0 != .other }) { item in
-                    Button(item.title) {
-                        app = item
-                        children = []
+                ForEach(CreativeApp.builtIn) { item in
+                    Button(item.title) { show(item) }
+                }
+                if !programs.isEmpty {
+                    Divider()
+                    ForEach(programs) { profile in
+                        Button(profile.name) { show(.custom(profile)) }
                     }
                 }
             } label: { chip("square.grid.2x2", app.title) }
@@ -1105,6 +1209,7 @@ struct RingSettings: View {
 
     @ViewBuilder private func hub(level: Int, title: String) -> some View {
         let label = VStack(spacing: 3) {
+            if level == 0 { ProgramIcon(app: app, pc: computer?.fingerprint) }
             Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.6)
             if level > 0 { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Theme.muted) }
         }
@@ -1125,13 +1230,15 @@ struct RingSettings: View {
     private func seat(_ item: WheelItem, open: Bool) -> some View {
         VStack(spacing: 3) {
             Image(systemName: item.symbol).font(.title3.weight(.semibold))
-            Text(item.label).font(.caption2.weight(.semibold)).lineLimit(2)
-                .multilineTextAlignment(.center).minimumScaleFactor(0.65)
+            if !item.isFree {
+                Text(item.label).font(.caption2.weight(.semibold)).lineLimit(2)
+                    .multilineTextAlignment(.center).minimumScaleFactor(0.65)
+            }
         }
         .padding(6)
         .frame(width: node, height: node)
-        .foregroundStyle(.white)
-        .background { SeatPlate(tint: app.tint) }
+        .foregroundStyle(.white.opacity(item.isFree ? 0.35 : 1))
+        .background { if item.isFree { Circle().fill(Theme.cell) } else { SeatPlate(tint: app.tint) } }
         .overlay(Circle().strokeBorder(Color.white.opacity(open ? 1 : 0.14), lineWidth: open ? 3 : 1))
         .overlay {
             if item.opens != nil { Circle().stroke(app.tint.opacity(0.7), lineWidth: 2).padding(-5) }
@@ -1221,7 +1328,8 @@ private final class RingPad: UIView {
         let point = touch.location(in: self)
         let held = touch.timestamp - start.time > 0.6
         let still = hypot(point.x - start.point.x, point.y - start.point.y) < 10
-        if held, still, case .seat(let index) = controller.target(at: point) {
+        let under = controller.target(at: point)
+        if case .seat(let index) = under, (held && still) || controller.isFree(index) {
             controller.disarm()
             edit?(index)
         } else {

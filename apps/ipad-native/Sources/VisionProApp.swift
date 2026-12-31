@@ -109,6 +109,7 @@ final class ClientModel: ObservableObject {
     @Published private(set) var pictureless = false
     /// Creative application in front on the PC, and what its add-on reports.
     @Published private(set) var detected: CreativeApp?
+    private var front: String?
     @Published private(set) var appContext: AppContext?
     let cable = CableBridge()
 
@@ -377,7 +378,14 @@ final class ClientModel: ObservableObject {
             }
         case "app.active":
             // Any other window (desktop, browser) has no ring.
-            detected = (message["profile"] as? String).flatMap(CreativeApp.init(rawValue:))
+            front = message["profile"] as? String
+            detected = front.flatMap(CreativeApp.init(rawValue:))
+        case "ring.profiles":
+            RingProfiles.receive(message)
+            // The colour or the name of the program in front may be new.
+            detected = front.flatMap(CreativeApp.init(rawValue:))
+        case "ring.icon":
+            RingProfiles.receiveIcon(message)
         case "app.context":
             appContext = AppContext(message: message)
         case "ring.config":
@@ -457,6 +465,7 @@ final class ClientModel: ObservableObject {
         latency = nil
         samples.removeAll()
         detected = nil
+        front = nil
         appContext = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }
