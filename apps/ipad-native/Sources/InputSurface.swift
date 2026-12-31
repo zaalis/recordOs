@@ -48,8 +48,10 @@ final class InputController: ObservableObject {
     /// Forced application from the settings, or "auto" to follow the PC.
     private var choice: String { UserDefaults.standard.string(forKey: "appProfile") ?? "auto" }
     private var dwell: Task<Void, Never>?
-    /// The pointer reached another tool, or a sub-menu opened, at this place on the surface.
+    /// The pointer reached another tool, at this place on the surface: one click.
     var onTick: ((CGPoint) -> Void)?
+    /// A seat or the centre was pressed or entered: two clicks.
+    var onPress: ((CGPoint) -> Void)?
     /// Last target felt under the pointer: one tick each, not one per movement.
     private var felt = WheelTarget.outside
     private var hovered = WheelTarget.outside
@@ -173,12 +175,20 @@ final class InputController: ObservableObject {
     }
 
     func hubTapped() {
-        if (wheel?.path.count ?? 0) > 1 { back() } else { closeWheel() }
+        if (wheel?.path.count ?? 0) > 1 { back() } else {
+            pressed()
+            closeWheel()
+        }
+    }
+
+    private func pressed() {
+        if let wheel { onPress?(wheel.pointer ?? wheel.center) }
     }
 
     func back() {
         guard let menu, let action = wheel?.back(in: menu) else { return }
         blocked = hovered
+        pressed()
         run(action)
     }
 
@@ -189,9 +199,9 @@ final class InputController: ObservableObject {
 
     func choose(_ item: WheelItem) {
         dwell?.cancel()
+        pressed()
         if let section = item.opens {
             wheel?.enter(section)
-            if let wheel { onTick?(wheel.pointer ?? wheel.center) }
             blocked = hovered
         } else {
             closeWheel()
@@ -245,12 +255,16 @@ struct InputSurface: UIViewRepresentable {
     let media: any MediaLink
     let size: CGSize
     let keyboard: Bool
+    /// The edge the hidden toolbar slides in from; nil while it is on screen.
+    let edge: UIRectEdge?
+    let reveal: () -> Void
 
     func makeUIView(context: Context) -> Pad { Pad(controller, media, size) }
 
     func updateUIView(_ uiView: Pad, context: Context) {
         uiView.display = size
         uiView.showKeyboard(keyboard)
+        uiView.watch(edge, then: reveal)
     }
 
     static func dismantleUIView(_ uiView: Pad, coordinator: ()) { uiView.reset() }
@@ -298,6 +312,16 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
     private let cursor = UIImageView(image: UIImage(systemName: "arrow.up.left"))
     private let catcher = KeyboardCatcher()
+    /// A finger sliding in from the side of the screen, to bring the toolbar back.
+    private let swipes = [UIRectEdge.left, .right].map { edge in
+        let swipe = UIScreenEdgePanGestureRecognizer(target: nil, action: nil)
+        swipe.edges = edge
+        swipe.isEnabled = false
+        // The Pencil keeps drawing right up to the edge.
+        swipe.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        return swipe
+    }
+    private var reveal: (() -> Void)?
 
     init(_ controller: InputController, _ media: any MediaLink, _ size: CGSize) {
         self.controller = controller
@@ -325,6 +349,14 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
             guard let self else { return }
             PencilHaptics.tick(at: self.convert(point, to: nil))
         }
+        controller.onPress = { [weak self] point in
+            guard let self else { return }
+            PencilHaptics.press(at: self.convert(point, to: nil))
+        }
+        for swipe in swipes {
+            swipe.addTarget(self, action: #selector(swiped))
+            addGestureRecognizer(swipe)
+        }
         media.onCursor = { [weak self] data in
             guard let self, let update = InputEncoder.cursor(Data(data)) else { return }
             self.cursor.isHidden = !update.visible
@@ -333,6 +365,18 @@ final class Pad: UIView, UIPointerInteractionDelegate, UIPencilInteractionDelega
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reset),
                                                name: UIApplication.willResignActiveNotification, object: nil)
+    }
+
+    func watch(_ edge: UIRectEdge?, then reveal: @escaping () -> Void) {
+        self.reveal = reveal
+        for swipe in swipes { swipe.isEnabled = swipe.edges == edge }
+    }
+
+    @objc private func swiped(_ swipe: UIScreenEdgePanGestureRecognizer) {
+        guard swipe.state == .changed, abs(swipe.translation(in: self).x) > 24 else { return }
+        reveal?()
+        // Once is enough for this slide.
+        swipe.isEnabled = false
     }
 
     required init?(coder: NSCoder) { return nil }

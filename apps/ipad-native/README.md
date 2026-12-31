@@ -59,7 +59,7 @@ La roue s’ouvre en serrant l’Apple Pencil Pro, avec le bouton de la barre d�
 - **Choisir** : touchez un outil, ou glissez vers lui et relâchez.
 - **Ouvrir un sous-menu** : touchez-le, ou restez dessus. Rester au centre revient en arrière.
 - **Régler l’ouverture** : *Réglages → Roue des outils*. *En restant dessus* (0,5 à 3 s, 2 s par défaut) ou *Au toucher seulement*. Il faut être sur l’icône, pas seulement dans sa direction.
-- **Vibration** : un tic très léger marque chaque outil survolé et l’ouverture d’un sous-menu. Un iPad ne vibre pas lui-même : c’est l’Apple Pencil Pro qui le joue (iPadOS 17.5 ou ultérieur). Un iPhone vibre directement. Le réglage « Retour haptique » (Apple Pencil) l’active ou le coupe, avec un essai de la vibration.
+- **Vibration** : un tic très léger marque chaque outil survolé ; deux tics confirment un appui ou l’entrée dans une case. Un iPad ne vibre pas lui-même : c’est l’Apple Pencil Pro qui le joue (iPadOS 17.5 ou ultérieur). Un iPhone vibre directement. Le réglage « Retour haptique » (Apple Pencil) l’active ou le coupe, avec un essai de la vibration.
 - **Modifier** : appui long sur un outil de la roue, ou depuis les réglages de l’iPad ou de Windows. La modification la plus récente l’emporte. Le délai d’ouverture reste propre à l’iPad.
 
 Les modes, pinceaux et primitives de Blender viennent d’un module que Vision-Pro installe sur le PC quand la détection de l’application active est activée (redémarrer Blender une fois).

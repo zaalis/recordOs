@@ -748,10 +748,14 @@ private struct SessionView: View {
     var body: some View {
         picture
             .overlay {
-                InputSurface(controller: controller, media: session.link, size: model.display, keyboard: controller.keyboard)
+                InputSurface(controller: controller, media: session.link, size: model.display, keyboard: controller.keyboard,
+                             edge: shown ? nil : toolbarRight ? .right : .left,
+                             reveal: { withAnimation(.smooth) { shown = true } })
             }
             .background(.black)
             .ignoresSafeArea()
+            // While the toolbar is hidden, a slide from its side is ours before it is iPadOS's.
+            .defersSystemGestures(on: shown ? [] : toolbarRight ? .trailing : .leading)
             .overlay(alignment: .top) { status }
             .overlay(alignment: toolbarRight ? .trailing : .leading) {
                 if shown { toolbar.transition(.move(edge: toolbarRight ? .trailing : .leading).combined(with: .opacity)) }
@@ -854,6 +858,12 @@ private struct SessionView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Sliding from the sliver itself opens too: it covers that part of the edge.
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
+            if (toolbarRight ? -value.translation.width : value.translation.width) > 24 {
+                withAnimation(.smooth) { shown = true }
+            }
+        })
         .accessibilityLabel(localized("Outils", "Tools"))
         .task {
             try? await Task.sleep(for: .seconds(1))

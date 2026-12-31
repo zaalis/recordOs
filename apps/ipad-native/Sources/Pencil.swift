@@ -82,6 +82,15 @@ enum PencilHaptics {
         }
     }
 
+    /// Two clicks in a row: a seat of the ring was pressed or entered.
+    static func press(at point: CGPoint) {
+        tick(at: point)
+        Task {
+            try? await Task.sleep(for: .milliseconds(90))
+            tick(at: point)
+        }
+    }
+
     /// A firmer one, to feel that haptics are on.
     static func confirm() {
         guard enabled, let window = keyWindow else { return }
