@@ -1161,7 +1161,9 @@ private struct RingSurface: UIViewRepresentable {
 private final class RingPad: UIView {
     private let controller: InputController
     var edit: ((Int) -> Void)?
-    private var feedback: UIFeedbackGenerator?
+    private lazy var clicker = PencilClicker(self)
+    /// The Pencil is in the air, not on the glass: the click chosen for that applies.
+    private var hovering = false
     private var start: (point: CGPoint, time: TimeInterval)?
 
     init(_ controller: InputController) {
@@ -1169,35 +1171,29 @@ private final class RingPad: UIView {
         super.init(frame: .zero)
         backgroundColor = .clear
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
-        controller.onTick = { [weak self] point in self?.click(at: point) }
+        controller.onTick = { [weak self] point in
+            guard let self else { return }
+            self.clicker.click(self.hovering ? HoverClick.current : .alignment, at: point)
+        }
         controller.onPress = { [weak self] point in
             // Two clicks. The ring may be closing: it stays on screen long enough for the second.
-            self?.click(at: point)
+            self?.clicker.click(.alignment, at: point)
             Task {
                 try? await Task.sleep(for: .milliseconds(90))
-                self?.click(at: point)
+                self?.clicker.click(.alignment, at: point)
             }
         }
     }
 
     required init?(coder: NSCoder) { return nil }
 
-    private func click(at point: CGPoint) {
-        guard PencilHaptics.enabled else { return }
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            UISelectionFeedbackGenerator().selectionChanged()
-        } else if #available(iOS 17.5, *) {
-            let generator = feedback as? UICanvasFeedbackGenerator ?? UICanvasFeedbackGenerator(view: self)
-            feedback = generator
-            generator.alignmentOccurred(at: point)
-            generator.prepare()
-        }
-    }
-
     @objc private func hover(_ event: UIHoverGestureRecognizer) {
         if event.state == .began || event.state == .changed {
+            hovering = true
+            clicker.ready(HoverClick.current)
             controller.point(at: event.location(in: self))
         } else {
+            hovering = false
             controller.disarm()
         }
     }
@@ -1207,6 +1203,7 @@ private final class RingPad: UIView {
         guard start == nil, let touch = touches.first else { return }
         let point = touch.location(in: self)
         start = (point, touch.timestamp)
+        hovering = false
         // Landing is the start of a press, which clicks on its own when the tip lifts.
         controller.point(at: point, silent: true)
     }
