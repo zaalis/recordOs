@@ -262,6 +262,11 @@ pub enum ControlToAgent {
     /// The action ring as edited on the iPad.
     #[serde(rename = "ring.save")]
     RingSave(crate::ring::Ring),
+    /// A ring made or imported on the iPad, after its shortcuts were sent with `ring.save`.
+    #[serde(rename = "ring.adopt")]
+    RingAdopt(crate::profiles::Profile),
+    #[serde(rename = "ring.forget")]
+    RingForget { id: String },
     /// The iPad's icon style, for the PC window.
     #[serde(rename = "look.save")]
     LookSave {

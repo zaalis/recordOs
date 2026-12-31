@@ -1,7 +1,7 @@
 import { Button, useToast } from '@vision-pro/design';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { alreadyHasRing, AppIcon, AppPicker, ImportDialog } from './AppDialogs';
-import { api, type Package, type PcApp, type Profile, type Ring } from './api';
+import { api, type Package, type PcApp, type Profile, type Ring, type Shared } from './api';
 import { keysGlyph, Symbol, toolGlyph, type Glyph } from './icons';
 import catalog from './ring-catalog.json';
 
@@ -46,7 +46,13 @@ function ownCircle(profile: Profile, ring: Ring, path: string[]): Circle {
   }) };
 }
 
-export function RingEditor() {
+/** Symbols are dark on a pale ring, such as the white ones made on the iPad. */
+function pale(tint: string) {
+  const [r, g, b] = [1, 3, 5].map((at) => (parseInt(tint.slice(at, at + 2), 16) / 255) ** 2.2);
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.42;
+}
+
+export function RingEditor({ opened, onSeen }: { opened: Shared | null; onSeen: () => void }) {
   const [ring, setRing] = useState<Ring | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [owner, setOwner] = useState<string>('blender');
@@ -55,7 +61,7 @@ export function RingEditor() {
   const [recording, setRecording] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [picking, setPicking] = useState(false);
-  const [shared, setShared] = useState<{ package: Package; replaces?: string } | null>(null);
+  const [shared, setShared] = useState<Shared | null>(null);
   const [sure, setSure] = useState(false);
   const [printed, setPrinted] = useState<Record<number, string>>({});
   const side = useRef<HTMLDivElement>(null);
@@ -74,6 +80,8 @@ export function RingEditor() {
     window.addEventListener('focus', read);
     return () => window.removeEventListener('focus', read);
   }, [load]);
+
+  useEffect(() => { if (opened) { setShared(opened); onSeen(); } }, [opened, onSeen]);
 
   const profile = profiles.find((p) => p.id === owner);
   const app = profile ? null : owner in catalog ? owner as App : 'blender';
@@ -188,7 +196,7 @@ export function RingEditor() {
   }));
   const customised = !!profile || Object.keys(ring.items).some((id) => id.startsWith(`${app}.`));
 
-  return <div className="ring-editor" style={{ '--tint': profile?.tint ?? TINTS[app!] } as CSSProperties}>
+  return <div className="ring-editor" data-pale={profile && pale(profile.tint) ? '' : undefined} style={{ '--tint': profile?.tint ?? TINTS[app!] } as CSSProperties}>
     <div className="ring-apps" role="tablist" translate="no">
       {APPS.map(([id, name]) => <button key={id} type="button" role="tab" aria-selected={app === id} onClick={() => select(id)}>{name}</button>)}
       {profiles.map((p) => <button key={p.id} type="button" role="tab" aria-selected={owner === p.id} onClick={() => select(p.id)}><AppIcon icon={p.icon} />{p.name}</button>)}
@@ -230,7 +238,7 @@ export function RingEditor() {
       <label className="row plain"><b>Nom</b><input className="field" aria-label="Nom de la roue" maxLength={40} defaultValue={profile.name} key={profile.id + profile.name}
         onBlur={(event) => { const next = event.target.value.trim(); if (next && next !== profile.name) void api.renameProfile(profile.id, next).then(load, failed); else event.target.value = profile.name; }}
         onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
-      <div className="row plain"><b>Programme</b><span translate="no">{profile.exe}</span></div></div>}
+      {profile.exe && <div className="row plain"><b>Programme</b><span translate="no">{profile.exe}</span></div>}</div>}
     <div className="answers ring-actions">
       <Button onClick={() => void open()}>Importer…</Button>
       <Button disabled={!customised} onClick={() => void share()}>Exporter…</Button>
@@ -249,6 +257,6 @@ export function RingEditor() {
         <button type="button" className="keys" onClick={() => void save({ ...ring.items, [item.id]: { label: item.label, keys: item.keys } })}>{shortcutName(item.before)} → {shortcutName(item.keys)} · Appliquer</button></div>)}
     </div>}
     {picking && <AppPicker taken={(exe) => alreadyHasRing(exe, profiles)} onPick={add} onClose={() => setPicking(false)} />}
-    {shared && <ImportDialog value={shared.package} replaces={shared.replaces} builtIn={shared.package.app in catalog} onAccept={() => accept(shared.package)} onClose={() => setShared(null)} />}
+    {shared && <ImportDialog value={shared.package} blocked={shared.blocked.map((item) => ({ label: item.label, keys: shortcutName(item.keys) }))} replaces={shared.replaces} builtIn={shared.package.app in catalog} onAccept={() => accept(shared.package)} onClose={() => setShared(null)} />}
   </div>;
 }

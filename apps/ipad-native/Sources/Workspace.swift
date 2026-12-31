@@ -79,6 +79,22 @@ struct Workspace: View {
         .environment(\.locale, Locale(identifier: language))
         .tint(Theme.blue)
         .onReceive(NotificationCenter.default.publisher(for: WheelStore.changed)) { _ in model.sendRing() }
+        .onReceive(NotificationCenter.default.publisher(for: RingProfiles.changed)) { _ in model.sendRings() }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            // Over the remote screen there is no room for the question.
+            showingScreen = false
+            page = .settings
+            path = [.ring]
+            model.openRings([url], pc: (model.active ?? model.computers.first)?.fingerprint)
+        }
+        .sheet(item: $model.ringImport) { request in
+            RingImportSheet(request: request) { model.ringShown = $0 }
+        }
+        .alert(model.ringError ?? "", isPresented: Binding(get: { model.ringError != nil },
+                                                           set: { if !$0 { model.ringError = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .onReceive(NotificationCenter.default.publisher(for: Look.changed)) { _ in model.sendLook() }
         .onChange(of: model.pending) { _, value in if value != nil { path = []; page = .pair } }
         .onChange(of: model.inSession) { _, value in
@@ -446,7 +462,7 @@ struct PairView: View {
 // MARK: Settings
 
 /// A group of rows on one surface, separated by hairlines.
-private struct Group_<Content: View>: View {
+struct Group_<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(spacing: 0) { content }.frame(maxWidth: .infinity).surface()
@@ -454,7 +470,7 @@ private struct Group_<Content: View>: View {
     }
 }
 
-private struct SettingRow<Trailing: View>: View {
+struct SettingRow<Trailing: View>: View {
     let title: String
     var symbol: String? = nil
     var color = Color(hex: 0x7c7c82)
@@ -487,7 +503,7 @@ private struct Chevron: View {
 }
 
 /// A row lights up under the finger, as in Settings.
-private struct RowButton: ButtonStyle {
+struct RowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(configuration.isPressed ? Color(hex: 0x3a3a3c) : .clear)
@@ -520,7 +536,7 @@ private struct ChoiceRow<Value: Hashable>: View {
     }
 }
 
-private struct SwitchRow: View {
+struct SwitchRow: View {
     let title: String
     var last = false
     @Binding var isOn: Bool

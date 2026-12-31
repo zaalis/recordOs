@@ -15,7 +15,7 @@ targets:
   VisionPro:
     type: application
     platform: iOS
-    sources: [Sources, Assets.xcassets]
+    sources: [Sources, Assets.xcassets, Resources]
     dependencies:
       - package: WebRTC
     settings:
@@ -24,8 +24,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.zaalis.visionpro.native
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Record OS
-        CURRENT_PROJECT_VERSION: "16"
-        MARKETING_VERSION: "0.10.0"
+        CURRENT_PROJECT_VERSION: "17"
+        MARKETING_VERSION: "0.11.0"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
   VisionProTests:
@@ -34,6 +34,8 @@ targets:
     sources:
       - Tests
       - path: ../../agent/crates/vp-agent/tests/vectors.json
+        buildPhase: resources
+      - path: ../../agent/crates/vp-agent/tests/harmful-keys.json
         buildPhase: resources
       - path: ../desktop/src/ring-catalog.json
         buildPhase: resources

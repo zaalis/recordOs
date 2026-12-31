@@ -45,7 +45,7 @@ const demoSettings: Settings = {
   input: { allowKeyboard: true, allowMouse: true, allowPen: true, allowTouch: true, penMode: 'windows-ink', detectActiveApp: true }, display: { preventSleep: true, sendVideo: true },
   advanced: { developerLoopback: false, verboseLogging: false, startServiceOnLaunch: true, launchAtLogin: false },
 };
-let demoStatus: AgentStatus = { running: true, computerName: demoSettings.computerName, agentId: 'desktop-preview', fingerprint: '78ED 88B6 50AB 3F4C', hostname: 'vp-preview.local', port: 47800, addresses: ['https://vp-preview.local:47800'], networkMode: 'local-only', relay: { state: 'disabled', udp: false }, sessions: [], connectWindowOpen: false, caps: { encoders: [{ codec: 'h264', hardware: true, name: 'NVIDIA H.264 Encoder' }, { codec: 'hevc', hardware: true, name: 'NVIDIA HEVC Encoder' }, { codec: 'av1', hardware: true, name: 'NVIDIA AV1 Encoder' }], displays: [{ id: 'display-1', name: 'Main Display', width: 2560, height: 1440, refreshHz: 144, primary: true }], activeDisplayId: 'display-1', pen: true, touch: true, maxFps: 120 }, lockedSources: 0, storeIntegrityWarning: false, version: '0.10.0',
+let demoStatus: AgentStatus = { running: true, computerName: demoSettings.computerName, agentId: 'desktop-preview', fingerprint: '78ED 88B6 50AB 3F4C', hostname: 'vp-preview.local', port: 47800, addresses: ['https://vp-preview.local:47800'], networkMode: 'local-only', relay: { state: 'disabled', udp: false }, sessions: [], connectWindowOpen: false, caps: { encoders: [{ codec: 'h264', hardware: true, name: 'NVIDIA H.264 Encoder' }, { codec: 'hevc', hardware: true, name: 'NVIDIA HEVC Encoder' }, { codec: 'av1', hardware: true, name: 'NVIDIA AV1 Encoder' }], displays: [{ id: 'display-1', name: 'Main Display', width: 2560, height: 1440, refreshHz: 144, primary: true }], activeDisplayId: 'display-1', pen: true, touch: true, maxFps: 120 }, lockedSources: 0, storeIntegrityWarning: false, version: '0.11.0',
   cable: { service: true, devices: 1, ready: 1 },
   usb: { enabled: true, devices: [], links: [] } };
 // Browser preview of a running session: open the page with #live, or #pair for a pairing request.
@@ -63,6 +63,8 @@ export interface Profile { id: string; name: string; exe: string; tint: string; 
 export interface PcApp { name: string; exe: string; path: string; running: boolean }
 /** A ring read from a file. */
 export interface Package { format: string; version: number; app: string; name: string; tint?: string; icon?: string; items: Ring['items'] }
+/** What a file holds. `blocked` are the harmful shortcuts already taken out of `package`. */
+export interface Shared { package: Package; blocked: Ring['items'][string][]; replaces?: string }
 let demoProfiles: Profile[] = [];
 const demoIcon = (tint: string) => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="15" fill="${tint}"/><circle cx="32" cy="32" r="14" fill="#fff"/></svg>`);
 const demoApps: PcApp[] = [['Figma', true], ['Adobe Premiere Pro 2027', true], ['Google Chrome', false], ['OBS Studio', false], ['Obsidian', false], ['Unreal Engine', false], ['Word', false]]
@@ -93,8 +95,11 @@ export const api = {
   renameProfile: async (id: string, name: string) => { if (isTauri) await invoke('rename_profile', { id, name }); else demoProfiles = demoProfiles.map((p) => p.id === id ? { ...p, name } : p); },
   removeProfile: async (id: string) => { if (isTauri) await invoke('remove_profile', { id }); else demoProfiles = demoProfiles.filter((p) => p.id !== id); },
   exportProfile: (id: string) => isTauri ? invoke<boolean>('export_profile', { id }) : Promise.resolve(true),
-  openProfile: () => isTauri ? invoke<{ package: Package; replaces?: string } | null>('open_profile')
-    : Promise.resolve({ package: { format: 'record-os-ring', version: 1, app: 'figma.exe', name: 'Figma', tint: demoTint('Figma'), icon: demoIcon(demoTint('Figma')), items: { 'main.0': { label: 'Cadre', keys: [70] } } }, replaces: demoProfiles[0]?.name }),
+  openProfile: () => isTauri ? invoke<Shared | null>('open_profile')
+    : Promise.resolve({ package: { format: 'record-os-ring', version: 1, app: 'figma.exe', name: 'Figma', tint: demoTint('Figma'), icon: demoIcon(demoTint('Figma')), items: { 'main.0': { label: 'Cadre', keys: [70] } } }, blocked: [{ label: 'Enregistrer', keys: [18, 115] }, { label: 'Ouvrir', keys: [91, 82] }], replaces: demoProfiles[0]?.name } as Shared),
+  /** The file that was double-clicked in Windows, once. */
+  openedProfile: () => isTauri ? invoke<Shared | null>('opened_profile') : Promise.resolve(null),
+  onRingFile: (callback: () => void) => isTauri ? listen('ring-file', callback) : Promise.resolve(() => undefined),
   importProfile: (value: Package) => isTauri ? invoke<string>('import_profile', { package: value }) : Promise.resolve(demoProfiles[0]?.id ?? 'blender'),
   status: () => isTauri ? invoke<AgentStatus>('get_status') : Promise.resolve({ ...demoStatus, ...demoStream(), ...demoPairing() }),
   settings: () => isTauri ? invoke<Settings>('get_settings') : Promise.resolve(structuredClone(demoSettings)),

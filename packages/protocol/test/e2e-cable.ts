@@ -283,7 +283,8 @@ try {
     }
   };
   const listed = await controlled('ring.profiles', (m) => m.t === 'ring.profiles');
-  assert.deepEqual(listed.profiles, [{ id: program.id, name: 'Figma', tint: '#a259ff' }]);
+  assert.deepEqual(listed.profiles, [{ id: program.id, name: 'Figma', exe: program.exe, tint: '#a259ff' }]);
+  assert.equal(listed.adopts, true);
   const icon = await controlled('ring.icon', (m) => m.t === 'ring.icon');
   assert.deepEqual([icon.id, icon.png], [program.id, PNG]);
   writeFileSync(join(home, 'profiles.json'), JSON.stringify([{ ...program, name: 'Figma Desktop' }]));
@@ -299,6 +300,24 @@ try {
   assert.equal(kept.updated, updated);
   assert.equal(kept.items['x0a1b2c3d.main.0'].use, 'folder');
   console.log('✓ the programs added on the PC reach the iPad with their icon, and its edits come back');
+
+  // A white ring made on the iPad: its shortcuts, then the ring, then its removal.
+  const white = { id: 'x00c0ffee', name: 'Ma roue', exe: '', tint: '#ffffff' };
+  const command = (m: Record<string, unknown>) => ipad.sendJson({ t: 'cable.control', m });
+  const disk = () => JSON.parse(readFileSync(join(home, 'profiles.json'), 'utf8')) as Record<string, any>[];
+  command({ t: 'ring.save', updated: updated + 1, items: { ...items, 'x00c0ffee.main.0': { label: 'Copier', keys: [17, 67] } } });
+  command({ t: 'ring.adopt', ...white });
+  await controlled('the ring taken', (m) => m.t === 'ring.adopted' && m.id === white.id);
+  assert.deepEqual(disk().map((p) => [p.id, p.name, p.exe]), [[program.id, 'Figma Desktop', program.exe], [white.id, 'Ma roue', '']]);
+  await controlled('the list with it', (m) => m.t === 'ring.profiles' && m.profiles.length === 2);
+  command({ t: 'ring.adopt', ...white, id: '../escape' });
+  command({ t: 'ring.adopt', ...white, name: 'Mon dessin' });
+  await controlled('the new name taken', (m) => m.t === 'ring.adopted' && m.id === white.id && disk().some((p) => p.name === 'Mon dessin'));
+  assert.equal(disk().length, 2);
+  command({ t: 'ring.forget', id: white.id });
+  await controlled('the ring forgotten', (m) => m.t === 'ring.adopted' && disk().length === 1);
+  assert.deepEqual(disk().map((p) => p.id), [program.id]);
+  console.log('✓ a ring made on the iPad is kept by the PC, renamed and removed');
 
   ipad.sendJson({ t: 'cable.control', m: { t: 'client.log', text: 'interface was busy\nfor 900 ms' } });
   while (!output.includes('iPad: interface was busyfor 900 ms')) {

@@ -58,13 +58,15 @@ export function AppPicker({ taken, onPick, onClose }: { taken: (exe: string) => 
 }
 
 /** What a shared file contains, before anything is replaced. */
-export function ImportDialog({ value, replaces, builtIn, onAccept, onClose }: { value: Package; replaces?: string; builtIn: boolean; onAccept: () => Promise<void>; onClose: () => void }) {
+export function ImportDialog({ value, blocked, replaces, builtIn, onAccept, onClose }: { value: Package; blocked: { label: string; keys: string }[]; replaces?: string; builtIn: boolean; onAccept: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const count = Object.values(value.items).filter((item) => item.use !== 'folder').length;
   return <Sheet label="Importer une roue" onClose={onClose}>
     {!builtIn && <AppIcon icon={value.icon} />}
     <h2 translate="no">{value.name}</h2>
-    <p>{count} {count > 1 ? 'outils' : 'outil'}{builtIn ? (count > 1 ? ' modifiés' : ' modifié') : ` · ${value.app}`}{replaces && <><br />Remplace vos réglages actuels pour <span translate="no">{replaces}</span>.</>}</p>
+    <p>{count} {count > 1 ? 'outils' : 'outil'}{builtIn ? (count > 1 ? ' modifiés' : ' modifié') : (value.app && ` · ${value.app}`)}{replaces && <><br />Remplace vos réglages actuels pour <span translate="no">{replaces}</span>.</>}</p>
+    {blocked.length > 0 && <div className="blocked"><b>{blocked.length > 1 ? 'Raccourcis dangereux retirés' : 'Raccourci dangereux retiré'}</b>
+      {blocked.map((item, index) => <div key={index} translate="no"><span>{item.label}</span><span>{item.keys}</span></div>)}</div>}
     <div className="answers"><Button disabled={busy} onClick={onClose}>Annuler</Button>
       <Button variant="primary" autoFocus disabled={busy} onClick={() => { setBusy(true); void onAccept().finally(() => setBusy(false)); }}>{replaces ? 'Remplacer' : 'Importer'}</Button></div>
   </Sheet>;

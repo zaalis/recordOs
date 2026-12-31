@@ -173,6 +173,25 @@ enum Translations {
     Place libre|Lugar libre|Freier Platz
     Vider cette place|Vaciar este lugar|Platz leeren
     Dossier|Carpeta|Ordner
+    Ma roue|Mi rueda|Mein Rad
+    Nouvelle roue|Nueva rueda|Neues Rad
+    Utiliser dans les autres applications|Usar en las demás aplicaciones|In anderen Programmen verwenden
+    Importer un fichier|Importar un archivo|Datei importieren
+    Importer un dossier|Importar una carpeta|Ordner importieren
+    Importer une roue|Importar una rueda|Rad importieren
+    Importer|Importar|Importieren
+    Remplacer|Reemplazar|Ersetzen
+    Remplace la roue|Reemplaza la rueda|Ersetzt das Rad
+    Exporter|Exportar|Exportieren
+    Supprimer la roue|Eliminar la rueda|Rad löschen
+    Supprimer cette roue ?|¿Eliminar esta rueda?|Dieses Rad löschen?
+    Roues trouvées|Ruedas encontradas|Gefundene Räder
+    Raccourcis dangereux retirés|Atajos peligrosos eliminados|Gefährliche Kürzel entfernt
+    Ce fichier n’est pas une roue Record OS.|Este archivo no es una rueda de Record OS.|Diese Datei ist kein Record-OS-Rad.
+    Cette roue vient d’une version plus récente de Record OS.|Esta rueda viene de una versión más reciente de Record OS.|Dieses Rad stammt aus einer neueren Version von Record OS.
+    Fichier abîmé.|Archivo dañado.|Beschädigte Datei.
+    Aucune roue dans ce dossier.|Ninguna rueda en esta carpeta.|Kein Rad in diesem Ordner.
+    Quarante roues au plus.|Cuarenta ruedas como máximo.|Höchstens vierzig Räder.
     Supprimer le dossier|Eliminar la carpeta|Ordner löschen
     Personnalisé|Personalizado|Eigener
     Nom|Nombre|Name

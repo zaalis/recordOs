@@ -1,6 +1,6 @@
 import { Button, formatDuration, useToast } from '@vision-pro/design';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { api, type AgentStatus, type AuditEntry, type ConnectInfo, type Device, type Look, type PairingRequest, type SessionInfo, type Settings } from './api.ts';
+import { api, type AgentStatus, type AuditEntry, type ConnectInfo, type Device, type Look, type PairingRequest, type SessionInfo, type Settings, type Shared } from './api.ts';
 import { Lenses, Switch } from './glass.tsx';
 import { useDesktopLanguage } from './i18n.ts';
 import { Chevron, Plate, Symbol, type Glyph } from './icons.tsx';
@@ -48,7 +48,19 @@ export function App() {
   const [samples, setSamples] = useState<number[]>([]);
   const [look, setLook] = useState<Look>({ icons: 'color', tint: '#2f7bff' });
   const session = useRef<string | undefined>(undefined);
+  /** A ring file opened from Windows. */
+  const [opened, setOpened] = useState<Shared | null>(null);
   const toast = useToast();
+
+  useEffect(() => {
+    const read = () => void api.openedProfile().then((file) => {
+      if (file) { setOpened(file); setSheet('ring'); setRoute('ring'); }
+    }, (error) => { toast(String(error), { icon: 'alert', tone: 'red' }); });
+    read();
+    let unsubscribe: () => void = () => {};
+    void api.onRingFile(read).then((fn) => { unsubscribe = fn; });
+    return () => unsubscribe();
+  }, [toast]);
 
   const refresh = useCallback(async () => {
     const [nextStatus, nextSettings, nextDevices, nextAudit, nextLook] = await Promise.all([api.status(), api.settings(), api.devices(), api.audit(100), api.look()]);
@@ -107,7 +119,7 @@ export function App() {
         {sheet && <header className="head"><button type="button" className="round glass" aria-label="Retour" onClick={back}><svg viewBox="0 0 11 19" aria-hidden="true"><path d="m9 2-7.500 7.500L9 17" /></svg></button>
           <h1>{device?.name ?? SECTIONS[sheet as Section]?.label ?? ''}</h1></header>}
         {sheet === 'network' && <NetworkPage {...page} onAllowUsb={(link) => attempt(() => api.allowUsbLink(link.id))} />}
-        {sheet === 'ring' && <RingEditor />}
+        {sheet === 'ring' && <RingEditor opened={opened} onSeen={() => setOpened(null)} />}
         {sheet === 'input' && <InputPage settings={settings} save={save} />}
         {sheet === 'display' && <DisplayPage {...page} />}
         {sheet === 'streaming' && <StreamingPage {...page} />}

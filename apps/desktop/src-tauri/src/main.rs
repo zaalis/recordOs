@@ -284,25 +284,49 @@ async fn export_profile(window: tauri::WebviewWindow, id: String) -> Result<bool
     .await
 }
 
-/// Reads a shared ring and says what it would replace; nothing is installed yet.
+/// What a file holds: the ring without its harmful shortcuts, those shortcuts, and what it would
+/// replace. Nothing is installed yet.
+fn read_ring(path: &std::path::Path) -> Result<serde_json::Value, String> {
+    if path.metadata().map_err(text_error)?.len() > profiles::MAX_FILE {
+        return Err("Ce fichier n’est pas une roue Record OS.".into());
+    }
+    let bytes = std::fs::read(path).map_err(text_error)?;
+    let mut package = profiles::Package::parse(&bytes).map_err(text_error)?;
+    let blocked = package.make_safe();
+    let replaces = profiles::replaced_by(&data_dir(), &package);
+    Ok(serde_json::json!({ "package": package, "blocked": blocked, "replaces": replaces }))
+}
+
 #[tauri::command]
 async fn open_profile(window: tauri::WebviewWindow) -> Result<Option<serde_json::Value>, String> {
     let owner = owner(&window);
-    aside(move || {
-        let Some(path) = apps::ask_ring(owner) else {
-            return Ok(None);
-        };
-        if path.metadata().map_err(text_error)?.len() > profiles::MAX_FILE {
-            return Err("Ce fichier n’est pas une roue Record OS.".into());
+    aside(move || apps::ask_ring(owner).map(|path| read_ring(&path)).transpose()).await
+}
+
+/// The ring file that was double-clicked, until the window asks for it.
+#[derive(Default)]
+struct Opened(std::sync::Mutex<Option<std::path::PathBuf>>);
+
+impl Opened {
+    fn take_from(&self, arguments: &[String], folder: &std::path::Path) -> bool {
+        let file = arguments.iter().skip(1).map(|a| folder.join(a)).find(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(profiles::EXTENSION))
+        });
+        let found = file.is_some();
+        if let (Some(file), Ok(mut slot)) = (file, self.0.lock()) {
+            *slot = Some(file);
         }
-        let bytes = std::fs::read(path).map_err(text_error)?;
-        let package = profiles::Package::parse(&bytes).map_err(text_error)?;
-        let replaces = profiles::replaced_by(&data_dir(), &package);
-        Ok(Some(
-            serde_json::json!({ "package": package, "replaces": replaces }),
-        ))
-    })
-    .await
+        found
+    }
+}
+
+#[tauri::command]
+async fn opened_profile(
+    opened: tauri::State<'_, Opened>,
+) -> Result<Option<serde_json::Value>, String> {
+    let path = opened.0.lock().map_err(text_error)?.take();
+    aside(move || path.map(|path| read_ring(&path)).transpose()).await
 }
 
 #[tauri::command]
@@ -334,11 +358,26 @@ fn start_log() {
 fn main() {
     start_log();
 
+    let opened = Opened::default();
+    opened.take_from(
+        &std::env::args_os()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>(),
+        &std::env::current_dir().unwrap_or_default(),
+    );
+
     let app = tauri::Builder::default()
+        .manage(opened)
         // The service owns a fixed LAN port. Letting a second desktop process
         // start would leave that window alive but without a reconnectable
         // service when the first process exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
+            if app
+                .state::<Opened>()
+                .take_from(&arguments, std::path::Path::new(&folder))
+            {
+                let _ = app.emit("ring-file", ());
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
@@ -407,6 +446,7 @@ fn main() {
             remove_profile,
             export_profile,
             open_profile,
+            opened_profile,
             import_profile,
         ])
         .build(tauri::generate_context!())

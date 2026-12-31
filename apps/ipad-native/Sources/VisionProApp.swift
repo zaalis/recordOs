@@ -110,6 +110,14 @@ final class ClientModel: ObservableObject {
     /// Creative application in front on the PC, and what its add-on reports.
     @Published private(set) var detected: CreativeApp?
     private var front: String?
+    /// Rings read from files, waiting for the user's decision.
+    @Published var ringImport: RingImport?
+    @Published var ringError: String?
+    /// The ring that was just imported, for the settings to show.
+    @Published var ringShown: String?
+    /// The PC takes rings made here, and its copy of the shortcuts is known.
+    private var ringsOpen = false
+    private var adopts = false
     @Published private(set) var appContext: AppContext?
     let cable = CableBridge()
 
@@ -381,9 +389,12 @@ final class ClientModel: ObservableObject {
             front = message["profile"] as? String
             detected = front.flatMap(CreativeApp.init(rawValue:))
         case "ring.profiles":
+            adopts = message["adopts"] as? Bool == true
             RingProfiles.receive(message)
             // The colour or the name of the program in front may be new.
             detected = front.flatMap(CreativeApp.init(rawValue:))
+        case "ring.adopted":
+            if let id = message["id"] as? String { RingProfiles.settled(id) }
         case "ring.icon":
             RingProfiles.receiveIcon(message)
         case "app.context":
@@ -394,6 +405,8 @@ final class ClientModel: ObservableObject {
             if let document = RingDocument(message: message), let newer = WheelStore.merge(document) {
                 media?.link.command(newer.message)
             }
+            ringsOpen = adopts
+            sendRings()
         case "video.renegotiate":
             restartVideo()
         default: break
@@ -408,6 +421,26 @@ final class ClientModel: ObservableObject {
 
     /// An edit made on the iPad goes to the PC at once when a session is open.
     func sendRing() { media?.link.command(WheelStore.document().message) }
+
+    /// Rings made, renamed or removed here. Their shortcuts go first.
+    func sendRings() {
+        detected = front.flatMap(CreativeApp.init(rawValue:))
+        let messages = RingProfiles.messages()
+        guard ringsOpen, !messages.isEmpty else { return }
+        messages.forEach { media?.link.command($0) }
+    }
+
+    /// Reads ring files or folders; nothing is installed before the user agrees.
+    func openRings(_ urls: [URL], pc: String?, from: String? = nil) {
+        Task {
+            do {
+                let offers = try await RingOffer.read(urls)
+                ringImport = RingImport(offers: offers, pc: pc, from: from)
+            } catch {
+                ringError = error.localizedDescription
+            }
+        }
+    }
 
     /// The window on the PC wears the icon style of this iPad.
     func sendLook() { media?.link.command(Look.shared.message) }
@@ -466,6 +499,8 @@ final class ClientModel: ObservableObject {
         samples.removeAll()
         detected = nil
         front = nil
+        ringsOpen = false
+        adopts = false
         appContext = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }

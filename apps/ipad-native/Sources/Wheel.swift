@@ -58,9 +58,17 @@ enum CreativeApp: Hashable, Identifiable {
         }
     }
 
+    /// Symbols on the seats, and what marks the seat in use: a pale ring needs dark ones.
+    var pale: Bool {
+        if case .custom(let profile) = self { return RingProfile.pale(profile.tint) }
+        return false
+    }
+    var ink: Color { pale ? .black : .white }
+    var mark: Color { pale ? Theme.blue : .white }
+
     /// `choice` is the setting ("auto" or a forced application), `detected` what the PC reports.
     static func current(choice: String, detected: CreativeApp?) -> CreativeApp {
-        CreativeApp(rawValue: choice) ?? detected ?? .other
+        CreativeApp(rawValue: choice) ?? detected ?? RingProfiles.everywhere().map(CreativeApp.custom) ?? .other
     }
 
     var frameKeys: [UInt16] {
@@ -579,7 +587,10 @@ enum WheelStore {
         let defaults = UserDefaults.standard
         let destination = "ringDocument." + fingerprint
         if defaults.string(forKey: "selectedRing") == nil, defaults.data(forKey: destination) == nil {
-            defaults.set(defaults.data(forKey: "ringDocument"), forKey: destination)
+            // What was made before the first PC follows it.
+            for kind in ["ringDocument", "ringProfiles", "ringIcons", "ringOutbox", "ringEverywhere"] {
+                defaults.set(defaults.object(forKey: kind), forKey: kind + "." + fingerprint)
+            }
         }
         defaults.set(destination, forKey: "selectedRing")
     }
@@ -616,19 +627,48 @@ enum WheelStore {
         commit(document, pc)
     }
 
-    private static func commit(_ edited: RingDocument, _ pc: String?) {
+    /// Whether one ring has any shortcut of the user's.
+    static func holds(_ owner: String, pc: String?) -> Bool {
+        document(pc).items.keys.contains { $0.hasPrefix(owner + ".") }
+    }
+
+    /// Replaces every shortcut of one ring. `false` when there is no room for them.
+    @discardableResult
+    static func place(_ items: [String: Shortcut], owner: String, pc: String?) -> Bool {
+        var document = document(pc)
+        document.items = document.items.filter { !$0.key.hasPrefix(owner + ".") }
+        for (id, item) in items { document.items["\(owner).\(id)"] = item }
+        return commit(document, pc)
+    }
+
+    @discardableResult
+    private static func commit(_ edited: RingDocument, _ pc: String?) -> Bool {
         var document = edited
         document.updated = max(Int64(Date().timeIntervalSince1970 * 1000), document.updated + 1)
         guard document.items.count <= RingDocument.maxItems,
-              let size = try? JSONEncoder().encode(document).count, size <= RingDocument.maxBytes else { return }
+              let size = try? JSONEncoder().encode(document).count, size <= RingDocument.maxBytes else { return false }
         store(document, pc: pc)
         NotificationCenter.default.post(name: changed, object: nil)
+        return true
     }
 
     /// Takes the PC's copy when it is newer. Returns the local one when the PC must take it instead.
     static func merge(_ remote: RingDocument) -> RingDocument? {
         let local = document()
-        if remote.updated > local.updated { store(remote) }
+        if remote.updated > local.updated {
+            // Rings made here that the PC has not taken yet are not in its copy.
+            let waiting = Set(RingProfiles.outbox(nil))
+            let mine = local.items.filter { waiting.contains(String($0.key.prefix { $0 != "." })) }
+            var merged = remote
+            merged.items.merge(mine) { _, own in own }
+            guard merged != remote else {
+                store(remote)
+                return nil
+            }
+            merged.updated = remote.updated + 1
+            store(merged)
+            return merged
+        }
         return local.updated > remote.updated ? local : nil
     }
 
@@ -869,15 +909,15 @@ struct WheelView: View {
         }
         .padding(6)
         .frame(width: WheelGeometry.seat, height: WheelGeometry.seat)
-        .foregroundStyle(.white.opacity(item.isFree ? 0.35 : 1))
-        .background { if item.isFree { Circle().fill(Theme.cell) } else { SeatPlate(tint: tint) } }
+        .foregroundStyle(item.isFree ? Color.white.opacity(0.5) : controller.app.ink)
+        .background { if item.isFree { FreePlate(tint: tint) } else { SeatPlate(tint: tint) } }
         .brightness(highlighted ? 0.12 : 0)
-        .overlay(Circle().strokeBorder(Color.white.opacity(highlighted || current ? 1 : 0.14),
+        .overlay(Circle().strokeBorder(highlighted || current ? controller.app.mark : Color.white.opacity(0.14),
                                        lineWidth: highlighted || current ? 3 : 1))
         .overlay(alignment: .bottom) {
             if item.opens != nil {
                 Image(systemName: "chevron.compact.down").font(.caption.weight(.bold)).padding(.bottom, 3)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(controller.app.ink.opacity(0.75))
             }
         }
         .scaleEffect(highlighted ? 1.14 : 1)
@@ -893,6 +933,17 @@ private struct SeatPlate: View {
         ZStack {
             Circle().fill(tint)
             Circle().fill(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center))
+        }
+    }
+}
+
+/// A seat with nothing in it.
+private struct FreePlate: View {
+    let tint: Color
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.cell)
+            Circle().fill(tint.opacity(0.14))
         }
     }
 }
@@ -982,6 +1033,7 @@ private struct ChoiceSheet: View {
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: choice.item.symbol)
+                                .foregroundStyle(app.ink)
                                 .frame(width: 34, height: 34)
                                 .background(app.tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             Text(choice.item.label)
@@ -1025,6 +1077,11 @@ struct RingSettings: View {
     @State private var edited: Seat?
     @State private var revision = 0
     @State private var resetting = false
+    @State private var removing = false
+    @State private var choosing = false
+    @State private var folder = false
+    @State private var name = ""
+    @FocusState private var naming: Bool
     @State private var width: CGFloat = 0
 
     private let gap: CGFloat = 36
@@ -1039,6 +1096,24 @@ struct RingSettings: View {
         VStack(spacing: 18) {
             toolbar
             if let menu { stage(menu) }
+            details
+        }
+        .onAppear(perform: reveal)
+        .onChange(of: model.ringShown) { _, _ in reveal() }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: folder ? [.folder] : [.recordRing],
+                      allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): model.openRings(urls, pc: computer?.fingerprint, from: app.rawValue)
+            case .failure(let failure): model.ringError = failure.localizedDescription
+            }
+        }
+        .confirmationDialog(localized("Supprimer cette roue ?", "Delete this ring?"), isPresented: $removing,
+                            titleVisibility: .visible) {
+            Button(localized("Supprimer la roue", "Delete the ring"), role: .destructive) {
+                let id = app.rawValue
+                show(.blender)
+                RingProfiles.remove(id, pc: computer?.fingerprint)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: WheelStore.changed)) { _ in revision += 1 }
         .onReceive(NotificationCenter.default.publisher(for: RingProfiles.changed)) { _ in
@@ -1076,6 +1151,96 @@ struct RingSettings: View {
     private func show(_ item: CreativeApp) {
         app = item
         children = []
+        name = item.title
+    }
+
+    /// The ring that was just imported.
+    private func reveal() {
+        guard let id = model.ringShown else { return }
+        model.ringShown = nil
+        if let profile = programs.first(where: { $0.id == id }) {
+            show(.custom(profile))
+        } else if let known = CreativeApp.builtIn.first(where: { $0.rawValue == id }) {
+            show(known)
+        }
+    }
+
+    private func create() {
+        do {
+            show(.custom(try RingProfiles.create(pc: computer?.fingerprint)))
+        } catch {
+            model.ringError = error.localizedDescription
+        }
+    }
+
+    /// The user's own ring on screen, unless an older PC did not say what it is for.
+    private var own: RingProfile? {
+        if case .custom(let profile) = app, profile.exe != nil { return profile }
+        return nil
+    }
+
+    /// Its name and where it serves, then the files.
+    private var details: some View {
+        VStack(spacing: 24) {
+            if let own { identity(own) }
+            Group_ {
+                action(localized("Importer un fichier", "Import a file"), "doc") { choose(folder: false) }
+                action(localized("Importer un dossier", "Import a folder"), "folder") { choose(folder: true) }
+                if let package = RingPackage(exporting: app, pc: computer?.fingerprint) {
+                    ShareLink(item: RingFile(package: package), preview: SharePreview(package.fileName)) {
+                        SettingRow(title: localized("Exporter", "Export"), symbol: "square.and.arrow.up",
+                                   color: Color(hex: 0x30b14f), last: own == nil) { EmptyView() }
+                    }
+                    .buttonStyle(RowButton())
+                }
+                if own != nil {
+                    Button { removing = true } label: {
+                        SettingRow(title: localized("Supprimer la roue", "Delete the ring"), symbol: "trash",
+                                   color: Color(hex: 0xff453a), last: true) { EmptyView() }
+                    }
+                    .buttonStyle(RowButton())
+                }
+            }
+        }
+        .frame(maxWidth: 700)
+    }
+
+    private func identity(_ profile: RingProfile) -> some View {
+        let pc = computer?.fingerprint
+        let everywhere = Binding<Bool>(get: { RingProfiles.everywhere(pc)?.id == profile.id },
+                                       set: { RingProfiles.setEverywhere($0 ? profile.id : nil, pc) })
+        return Group_ {
+            SettingRow(title: localized("Nom", "Name"), last: profile.exe != "") {
+                TextField(localized("Nom", "Name"), text: $name)
+                    .multilineTextAlignment(.trailing)
+                    .foregroundStyle(Theme.muted)
+                    .focused($naming)
+                    .submitLabel(.done)
+                    .onChange(of: naming) { _, editing in if !editing { rename(profile, pc) } }
+            }
+            if profile.exe == "" {
+                SwitchRow(title: localized("Utiliser dans les autres applications", "Use in other applications"),
+                          last: true, isOn: everywhere)
+            }
+        }
+    }
+
+    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            SettingRow(title: title, symbol: symbol, color: Theme.blue) { EmptyView() }
+        }
+        .buttonStyle(RowButton())
+    }
+
+    private func choose(folder: Bool) {
+        self.folder = folder
+        choosing = true
+    }
+
+    private func rename(_ profile: RingProfile, _ pc: String?) {
+        RingProfiles.rename(profile.id, name, pc: pc)
+        // Refused or trimmed: what is kept is what is shown.
+        if app.id == profile.id { name = RingProfiles.find(profile.id, pc: pc)?.name ?? name }
     }
 
     private var levels: [String] {
@@ -1106,13 +1271,17 @@ struct RingSettings: View {
                         Button(profile.name) { show(.custom(profile)) }
                     }
                 }
+                Divider()
+                Button(action: create) { Label(localized("Nouvelle roue", "New ring"), systemImage: "plus") }
             } label: { chip("square.grid.2x2", app.title) }
             Spacer()
-            Button { resetting = true } label: {
-                Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44).surface(22)
+            if CreativeApp.builtIn.contains(app) {
+                Button { resetting = true } label: {
+                    Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44).surface(22)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(localized("Tout réinitialiser", "Reset everything"))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(localized("Tout réinitialiser", "Reset everything"))
         }
     }
 
@@ -1237,9 +1406,9 @@ struct RingSettings: View {
         }
         .padding(6)
         .frame(width: node, height: node)
-        .foregroundStyle(.white.opacity(item.isFree ? 0.35 : 1))
-        .background { if item.isFree { Circle().fill(Theme.cell) } else { SeatPlate(tint: app.tint) } }
-        .overlay(Circle().strokeBorder(Color.white.opacity(open ? 1 : 0.14), lineWidth: open ? 3 : 1))
+        .foregroundStyle(item.isFree ? Color.white.opacity(0.5) : app.ink)
+        .background { if item.isFree { FreePlate(tint: app.tint) } else { SeatPlate(tint: app.tint) } }
+        .overlay(Circle().strokeBorder(open ? app.mark : Color.white.opacity(0.14), lineWidth: open ? 3 : 1))
         .overlay {
             if item.opens != nil { Circle().stroke(app.tint.opacity(0.7), lineWidth: 2).padding(-5) }
         }

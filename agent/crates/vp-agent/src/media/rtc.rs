@@ -287,12 +287,21 @@ fn queue_profiles(state: &mut State) {
     let profiles: Vec<_> = state
         .profiles
         .iter()
-        .map(|p| json!({ "id": p.id, "name": p.name, "tint": p.tint }))
+        .map(|p| json!({ "id": p.id, "name": p.name, "exe": p.exe, "tint": p.tint }))
         .collect();
     state
         .pending_control
-        .push(json!({ "t": "ring.profiles", "profiles": profiles }).to_string());
+        .push(json!({ "t": "ring.profiles", "profiles": profiles, "adopts": true }).to_string());
     state.icons = state.profiles.iter().rev().map(|p| p.id.clone()).collect();
+}
+
+/// The iPad stops sending this ring: it is settled here.
+fn queue_adopted(state: &mut State, id: &str) {
+    if state.pending_control.len() < 64 {
+        state
+            .pending_control
+            .push(json!({ "t": "ring.adopted", "id": id }).to_string());
+    }
 }
 
 pub async fn run(negotiated: Negotiated, ctx: RtcContext) {
@@ -697,6 +706,27 @@ pub(crate) fn handle_control(state: &mut State, data: &[u8]) {
                 Ok(true) => state.last_ring = Some(ring.updated),
                 Ok(false) => {}
                 Err(_) => state.invalid_input += 1,
+            }
+        }
+        ControlToAgent::RingAdopt(profile) => {
+            if !state.ctx.control_allowed.load(Ordering::Relaxed) {
+                return;
+            }
+            let id = profile.id.clone();
+            match crate::profiles::adopt(&crate::paths::data_dir(), profile) {
+                Ok(()) => queue_adopted(state, &id),
+                Err(_) => state.invalid_input += 1,
+            }
+        }
+        ControlToAgent::RingForget { id } => {
+            if !state.ctx.control_allowed.load(Ordering::Relaxed) {
+                return;
+            }
+            let directory = crate::paths::data_dir();
+            // Already gone is as good as removed.
+            let known = crate::profiles::load().iter().any(|p| p.id == id);
+            if !known || crate::profiles::remove(&directory, &id).is_ok() {
+                queue_adopted(state, &id);
             }
         }
         ControlToAgent::LookSave { icons, tint } => {

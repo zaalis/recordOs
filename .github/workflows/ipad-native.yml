@@ -56,6 +56,13 @@ jobs:
           s = json.load(sys.stdin)
           if s["passedTests"] < 18 or s["failedTests"] or s["skippedTests"]:
               sys.exit("Incomplete XCTest suite")'
+      - name: Keep the pictures of the pages
+        run: |
+          xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/pictures
+      - uses: actions/upload-artifact@v6
+        with:
+          name: VisionPro-pictures
+          path: apps/ipad-native/build/pictures
       - name: Package unsigned IPA
         run: |
           mkdir -p build/Payload

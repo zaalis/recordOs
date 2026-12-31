@@ -36,7 +36,8 @@ pub struct Profile {
     /// `x` and eight hexadecimal digits: never the name of a built-in application.
     pub id: String,
     pub name: String,
-    /// Lower-case file name of the program, e.g. `figma.exe`.
+    /// Lower-case file name of the program, e.g. `figma.exe`. Empty for a ring made on the iPad,
+    /// which belongs to no program.
     pub exe: String,
     /// `#rrggbb`, taken from the icon.
     pub tint: String,
@@ -92,7 +93,7 @@ impl Profile {
             && self.id.starts_with('x')
             && self.id.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
             && good_name(&self.name)
-            && good_exe(&self.exe)
+            && (self.exe.is_empty() || good_exe(&self.exe))
             && good_tint(&self.tint)
             && self.icon.as_deref().is_none_or(good_icon)
     }
@@ -204,6 +205,31 @@ pub fn create(
     Ok(profile)
 }
 
+/// A ring made or changed on the iPad. Its shortcuts came with the ring document.
+pub fn adopt(directory: &Path, mut profile: Profile) -> anyhow::Result<()> {
+    ensure!(profile.valid(), "Profil invalide.");
+    let _writing = WRITING.lock();
+    let mut list = load_from(directory);
+    // A program keeps the ring it already has here: this one then belongs to none.
+    if crate::platform::system::profile_for(&profile.exe).is_some()
+        || list
+            .iter()
+            .any(|p| p.id != profile.id && p.exe == profile.exe)
+    {
+        profile.exe.clear();
+    }
+    match list.iter_mut().find(|p| p.id == profile.id) {
+        Some(known) if *known == profile => return Ok(()),
+        Some(known) => *known = profile,
+        None => {
+            ensure!(list.len() < MAX_PROFILES, "Quarante applications au plus.");
+            list.push(profile);
+        }
+    }
+    save_to(directory, &list)?;
+    Ok(())
+}
+
 pub fn rename(directory: &Path, id: &str, name: &str) -> anyhow::Result<()> {
     let name = name.trim();
     ensure!(good_name(name), "Nom invalide.");
@@ -248,7 +274,7 @@ fn place(directory: &Path, owner: &str, items: BTreeMap<String, Shortcut>) -> an
 pub struct Package {
     pub format: String,
     pub version: u32,
-    /// `figma.exe`, or the name of a built-in application.
+    /// `figma.exe`, the name of a built-in application, or nothing for a ring of no program.
     pub app: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -321,7 +347,7 @@ impl Package {
                     }
             })
             && (!own
-                || good_exe(app)
+                || (app.is_empty() || good_exe(app))
                     && crate::platform::system::profile_for(app).is_none()
                     && self.tint.as_deref().is_some_and(good_tint)
                     && self.icon.as_deref().is_none_or(good_icon));
@@ -329,6 +355,27 @@ impl Package {
             bail!("Fichier abîmé.");
         }
         Ok(())
+    }
+
+    /// Takes out what could harm this PC and returns it, to be shown to the user.
+    pub fn make_safe(&mut self) -> Vec<Shortcut> {
+        let mut blocked = vec![];
+        self.items.retain(|_, item| {
+            let harmful = ring::harmful(&item.keys);
+            if harmful {
+                blocked.push(item.clone());
+            }
+            !harmful
+        });
+        blocked
+    }
+
+    /// The ring this one takes the place of: the one of the same program, or of the same name when
+    /// it belongs to none.
+    fn position(&self, list: &[Profile]) -> Option<usize> {
+        list.iter().position(|p| {
+            p.exe == self.app && (!self.app.is_empty() || p.name == self.name.trim())
+        })
     }
 
     pub fn file_name(&self) -> String {
@@ -401,22 +448,21 @@ pub fn replaced_by(directory: &Path, package: &Package) -> Option<String> {
             .any(|id| id.starts_with(&prefix))
             .then(|| package.name.clone());
     }
-    load_from(directory)
-        .into_iter()
-        .find(|p| p.exe == package.app)
-        .map(|p| p.name)
+    let list = load_from(directory);
+    package.position(&list).map(|at| list[at].name.clone())
 }
 
 /// Installs a shared ring and returns its owner. The program keeps one ring: the new one.
-pub fn import(directory: &Path, package: Package) -> anyhow::Result<String> {
+pub fn import(directory: &Path, mut package: Package) -> anyhow::Result<String> {
     package.check()?;
+    package.make_safe();
     if built_in(&package.app).is_some() {
         place(directory, &package.app, package.items)?;
         return Ok(package.app);
     }
     let _writing = WRITING.lock();
     let mut list = load_from(directory);
-    let known = list.iter().position(|p| p.exe == package.app);
+    let known = package.position(&list);
     ensure!(
         known.is_some() || list.len() < MAX_PROFILES,
         "Quarante applications au plus."
@@ -639,6 +685,66 @@ mod tests {
             p.items.insert("main.0".into(), seat("Test", Some("menu:x")));
         }));
         assert!(Package::parse(b"not json").is_err());
+    }
+
+    #[test]
+    fn a_shared_ring_never_brings_a_harmful_shortcut() {
+        let here = Folder::new("harm");
+        let made = create(&here.0, "Figma", "figma.exe", "#a259ff", None).unwrap();
+        let mut package = export(&here.0, &made.id).unwrap();
+        let close = Shortcut {
+            label: "Enregistrer".into(),
+            keys: vec![18, 115],
+            source: None,
+        };
+        package.items.insert("main.3".into(), close.clone());
+        let mut read = Package::parse(&serde_json::to_vec(&package).unwrap()).unwrap();
+        // Even when the window forgets to ask.
+        let id = import(&here.0, read.clone()).unwrap();
+        let items = ring::load_from(&here.0).items;
+        assert!(!items.contains_key(&format!("{id}.main.3")));
+        assert_eq!(items.len(), 7);
+        assert_eq!(read.make_safe(), [close]);
+        assert!(read.make_safe().is_empty());
+    }
+
+    #[test]
+    fn takes_the_rings_made_on_the_ipad() {
+        let here = Folder::new("ipad");
+        let made = create(&here.0, "Figma", "figma.exe", "#a259ff", None).unwrap();
+        let mut white = Profile {
+            id: "x0a1b2c3d".into(),
+            name: "Ma roue".into(),
+            exe: String::new(),
+            tint: "#ffffff".into(),
+            icon: None,
+        };
+        adopt(&here.0, white.clone()).unwrap();
+        white.name = "Dessin".into();
+        adopt(&here.0, white.clone()).unwrap();
+        assert_eq!(load_from(&here.0), [made.clone(), white.clone()]);
+
+        // Figma keeps the ring it has here.
+        let other = Profile {
+            id: "x00000001".into(),
+            exe: "figma.exe".into(),
+            ..white.clone()
+        };
+        adopt(&here.0, other).unwrap();
+        assert_eq!(load_from(&here.0)[2].exe, "");
+        white.name = "a\nb".into();
+        assert!(adopt(&here.0, white).is_err());
+
+        // It travels in a file too, and comes back in its place.
+        ring::change(&here.0, |items| {
+            items.insert("x0a1b2c3d.main.0".into(), seat("Zoom", None));
+        })
+        .unwrap();
+        let package = export(&here.0, "x0a1b2c3d").unwrap();
+        assert_eq!(package.app, "");
+        assert_eq!(replaced_by(&here.0, &package).as_deref(), Some("Dessin"));
+        assert_eq!(import(&here.0, package).unwrap(), "x0a1b2c3d");
+        assert_eq!(load_from(&here.0).len(), 3);
     }
 
     #[test]

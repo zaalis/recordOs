@@ -40,6 +40,36 @@ pub struct Ring {
     pub items: BTreeMap<String, Shortcut>,
 }
 
+/// Keys that act on Windows itself, close programs or erase for good. The user may still choose them
+/// by hand, but a file made by someone else never brings them in. The iPad applies the same rule
+/// (`Shortcut.harmful`), checked against the same cases: `tests/harmful-keys.json`.
+pub fn harmful(keys: &[u16]) -> bool {
+    let holds = |codes: &[u16]| keys.iter().any(|key| codes.contains(key));
+    let (shift, ctrl, alt) = (
+        holds(&[16, 160, 161]),
+        holds(&[17, 162, 163]),
+        holds(&[18, 164, 165]),
+    );
+    let mut others = keys
+        .iter()
+        .filter(|key| !matches!(key, 16..=18 | 91 | 92 | 160..=165));
+    let main = others.next();
+    // The Windows key opens and runs everything; two plain keys could erase and confirm at once.
+    holds(&[91, 92])
+        || others.next().is_some()
+        || match main {
+            // Delete, for good or through the security screen.
+            Some(46) => shift || alt,
+            // F4, Tab, Space: close the program, leave it, open its window menu.
+            Some(115 | 9 | 32) => alt,
+            // Escape: Start menu, Task Manager.
+            Some(27) => ctrl || alt,
+            // Sleep, home page, mail, media and program launchers.
+            Some(95 | 172 | 180..=183) => true,
+            _ => false,
+        }
+}
+
 impl Shortcut {
     pub fn valid(&self) -> bool {
         self.source.as_deref().is_none_or(|source| plain(source, b":"))
@@ -120,6 +150,23 @@ pub fn edit(items: BTreeMap<String, Shortcut>) -> std::io::Result<Ring> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_harmful_shortcuts() {
+        #[derive(Deserialize)]
+        struct Cases {
+            blocked: Vec<Vec<u16>>,
+            allowed: Vec<Vec<u16>>,
+        }
+        let cases: Cases =
+            serde_json::from_str(include_str!("../tests/harmful-keys.json")).unwrap();
+        for keys in cases.blocked {
+            assert!(harmful(&keys), "{keys:?}");
+        }
+        for keys in cases.allowed {
+            assert!(!harmful(&keys), "{keys:?}");
+        }
+    }
 
     #[test]
     fn keeps_only_well_formed_rings() {

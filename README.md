@@ -12,7 +12,7 @@ Branch `feature/ipad-native` holds the native iPad app and the matching Windows 
 - **Tool wheel** for Blender, Maya, Houdini, ZBrush and Photoshop, following the application in front on the PC. Its tools and linked sub-menus are editable on both sides. Sub-menus open by holding for a chosen time or by tapping only, with a light tick on Apple Pencil Pro.
 - **Finger navigation** in Blender and Maya: select, pan, orbit and zoom.
 - **Drawing tablet mode**, without the picture.
-- **Tool ring** for the creative application in front (Blender, Houdini, Maya, ZBrush, Photoshop) and for any program added on the PC: its icon gives the ring its colour, seats hold shortcuts or folders, and a ring can be shared as a `.recordring` file.
+- **Tool ring** for the creative application in front (Blender, Houdini, Maya, ZBrush, Photoshop) and for any program added on the PC: its icon gives the ring its colour, seats hold shortcuts or folders. White rings can be made on the iPad, and a ring can be shared as a `.recordring` file, opened on either side; shortcuts that could harm the PC are taken out of a file before it is installed.
 - **Pairing** with a six-digit code and approval on the PC, then pinned keys and encrypted sessions.
 
 ## Project map

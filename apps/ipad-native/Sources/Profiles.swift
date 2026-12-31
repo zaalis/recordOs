@@ -1,24 +1,42 @@
 import SwiftUI
 
-/// A program the user gave a ring to on the PC. Its shortcuts are seats of the ring document like
-/// any other: `<id>.main.<seat>`, and `<id>.f<seat>.<seat>` for the folder behind a seat.
+/// A ring of the user's own: for a program added on the PC, or for none. Its shortcuts are seats of
+/// the ring document like any other: `<id>.main.<seat>`, and `<id>.f<seat>.<seat>` for the folder
+/// behind a seat.
 struct RingProfile: Codable, Hashable, Identifiable {
     let id: String
-    let name: String
+    var name: String
     /// `#rrggbb`, taken by the PC from the icon of the program.
-    let tint: String
+    var tint: String
+    /// `figma.exe`; empty for a ring of no program, `nil` when an older PC did not say.
+    var exe: String? = nil
 
     static let folder = "folder"
+    static let white = "#ffffff"
 
-    var color: Color { Color(hex: UInt32(tint.dropFirst(), radix: 16) ?? 0x54545c) }
+    static func color(_ tint: String) -> Color { Color(hex: UInt32(tint.dropFirst(), radix: 16) ?? 0x54545c) }
+
+    /// Symbols are dark on a pale ring.
+    static func pale(_ tint: String) -> Bool {
+        let hex = UInt32(tint.dropFirst(), radix: 16) ?? 0
+        func light(_ shift: UInt32) -> Double { pow(Double((hex >> shift) & 255) / 255, 2.2) }
+        return 0.2126 * light(16) + 0.7152 * light(8) + 0.0722 * light(0) > 0.42
+    }
+
+    var color: Color { Self.color(tint) }
     var root: String { id + ".main" }
     func section(_ seat: Int) -> String { "\(id).f\(seat)" }
 
-    var valid: Bool {
-        Self.isID(id) && (1...40).contains(name.count)
+    static func goodName(_ name: String) -> Bool {
+        (1...40).contains(name.unicodeScalars.count) && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-            && tint.utf8.count == 7 && tint.hasPrefix("#") && tint.dropFirst().allSatisfy { $0.isASCII && $0.isHexDigit }
     }
+
+    static func goodTint(_ tint: String) -> Bool {
+        tint.utf8.count == 7 && tint.hasPrefix("#") && tint.dropFirst().allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    var valid: Bool { Self.isID(id) && Self.goodName(name) && Self.goodTint(tint) }
 
     /// `x` and eight hexadecimal digits: never the name of a built-in application.
     static func isID(_ text: String) -> Bool {
@@ -26,34 +44,185 @@ struct RingProfile: Codable, Hashable, Identifiable {
     }
 }
 
-/// The programs added on each paired PC, kept here so that their rings can be edited without it.
+/// The rings of each paired PC, kept here so that they can be made and edited without it.
+///
+/// What is made or removed on the iPad waits in an outbox until the PC says it has taken it.
 enum RingProfiles {
     static let changed = Notification.Name("ringProfilesChanged")
     private static let limit = 40
+    private static let lock = NSLock()
+    /// The last list read, with the bytes it came from: the ring asks for it at every move.
+    private static var last: (data: Data, list: [RingProfile])?
 
     static func list(_ pc: String? = nil) -> [RingProfile] {
         guard let data = UserDefaults.standard.data(forKey: WheelStore.key(pc, "ringProfiles")) else { return [] }
-        return (try? JSONDecoder().decode([RingProfile].self, from: data)) ?? []
+        lock.lock()
+        defer { lock.unlock() }
+        if let last, last.data == data { return last.list }
+        let list = (try? JSONDecoder().decode([RingProfile].self, from: data)) ?? []
+        last = (data, list)
+        return list
     }
 
     static func find(_ id: String, pc: String? = nil) -> RingProfile? {
-        list(pc).first { $0.id == id }
+        guard RingProfile.isID(id) else { return nil }
+        return list(pc).first { $0.id == id }
     }
 
-    /// The whole list, as the PC has it now.
+    private static func save(_ profiles: [RingProfile], _ pc: String?) {
+        let defaults = UserDefaults.standard
+        defaults.set(try? JSONEncoder().encode(profiles), forKey: WheelStore.key(pc, "ringProfiles"))
+        let ids = Set(profiles.map(\.id))
+        defaults.set(icons(pc).filter { ids.contains($0.key) }, forKey: WheelStore.key(pc, "ringIcons"))
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+
+    /// The whole list, as the PC has it now. What waits in the outbox is newer.
     static func receive(_ message: [String: Any]) {
         guard let entries = message["profiles"] as? [[String: Any]] else { return }
-        let profiles = entries.prefix(limit).compactMap { entry -> RingProfile? in
+        let waiting = Set(outbox(nil))
+        let mine = list().filter { waiting.contains($0.id) }
+        var profiles = entries.prefix(limit).compactMap { entry -> RingProfile? in
             guard let id = entry["id"] as? String, let name = entry["name"] as? String,
                   let tint = entry["tint"] as? String else { return nil }
-            let profile = RingProfile(id: id, name: name, tint: tint)
-            return profile.valid ? profile : nil
+            let profile = RingProfile(id: id, name: name, tint: tint, exe: entry["exe"] as? String)
+            guard profile.valid else { return nil }
+            // Changed here, or removed here.
+            return waiting.contains(id) ? mine.first { $0.id == id } : profile
         }
-        guard profiles != list() else { return }
-        let defaults = UserDefaults.standard
-        defaults.set(try? JSONEncoder().encode(profiles), forKey: WheelStore.key(nil, "ringProfiles"))
-        let ids = Set(profiles.map(\.id))
-        defaults.set(icons(nil).filter { ids.contains($0.key) }, forKey: WheelStore.key(nil, "ringIcons"))
+        profiles += mine.filter { own in !profiles.contains { $0.id == own.id } }
+        if profiles != list() { save(profiles, nil) }
+    }
+
+    // MARK: Made on the iPad
+
+    static func outbox(_ pc: String?) -> [String] {
+        UserDefaults.standard.stringArray(forKey: WheelStore.key(pc, "ringOutbox")) ?? []
+    }
+
+    private static func post(_ id: String, _ pc: String?) {
+        let waiting = outbox(pc)
+        if !waiting.contains(id) { UserDefaults.standard.set(waiting + [id], forKey: WheelStore.key(pc, "ringOutbox")) }
+    }
+
+    /// What the PC has yet to learn. Its shortcuts travel before, with the ring document.
+    static func messages() -> [[String: Any]] {
+        outbox(nil).map { id in
+            guard let profile = find(id) else { return ["t": "ring.forget", "id": id] }
+            var message: [String: Any] = ["t": "ring.adopt", "id": id, "name": profile.name,
+                                          "exe": profile.exe ?? "", "tint": profile.tint]
+            if let icon = iconData(id) { message["icon"] = icon.base64EncodedString() }
+            return message
+        }
+    }
+
+    static func settled(_ id: String) {
+        UserDefaults.standard.set(outbox(nil).filter { $0 != id }, forKey: WheelStore.key(nil, "ringOutbox"))
+    }
+
+    private static func newID(_ list: [RingProfile]) -> String {
+        while true {
+            let id = "x" + String(format: "%08x", UInt32.random(in: 0...UInt32.max))
+            if !list.contains(where: { $0.id == id }) { return id }
+        }
+    }
+
+    /// A white ring with eight free seats. The first one serves wherever there is no other ring.
+    static func create(pc: String?) throws -> RingProfile {
+        var profiles = list(pc)
+        guard profiles.count < limit else { throw RingFileError.full }
+        let base = localized("Ma roue", "My ring")
+        let names = Set(profiles.map(\.name))
+        var name = base
+        var number = 2
+        while names.contains(name) {
+            name = "\(base) \(number)"
+            number += 1
+        }
+        let profile = RingProfile(id: newID(profiles), name: name, tint: RingProfile.white, exe: "")
+        profiles.append(profile)
+        post(profile.id, pc)
+        save(profiles, pc)
+        if everywhere(pc) == nil { setEverywhere(profile.id, pc) }
+        return profile
+    }
+
+    static func rename(_ id: String, _ name: String, pc: String?) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var profiles = list(pc)
+        guard RingProfile.goodName(name), let at = profiles.firstIndex(where: { $0.id == id }),
+              profiles[at].name != name, profiles[at].exe != nil else { return }
+        profiles[at].name = name
+        post(id, pc)
+        save(profiles, pc)
+    }
+
+    static func remove(_ id: String, pc: String?) {
+        let served = everywhere(pc)?.id == id
+        post(id, pc)
+        save(list(pc).filter { $0.id != id }, pc)
+        WheelStore.place([:], owner: id, pc: pc)
+        if served { setEverywhere(nil, pc) }
+    }
+
+    /// The ring an import takes the place of: the one of the same program, or of the same name when
+    /// it belongs to none.
+    private static func position(_ package: RingPackage, _ list: [RingProfile]) -> Int? {
+        list.firstIndex { $0.exe == package.app && (!package.app.isEmpty || $0.name == package.name) }
+    }
+
+    static func replaced(by package: RingPackage, pc: String?) -> String? {
+        if let app = package.builtIn {
+            return WheelStore.holds(app.rawValue, pc: pc) ? app.title : nil
+        }
+        let profiles = list(pc)
+        return position(package, profiles).map { profiles[$0].name }
+    }
+
+    /// Installs a shared ring and returns its owner. `from` is the ring on screen: a blank one gives way.
+    static func install(_ shared: RingPackage, pc: String?, from: String? = nil) throws -> String {
+        var package = shared
+        guard package.sound else { throw RingFileError.damaged }
+        _ = package.makeSafe()
+        var blank: RingProfile?
+        if let from, let ring = find(from, pc: pc), ring.exe == "", !WheelStore.holds(from, pc: pc) { blank = ring }
+        let served = blank != nil && everywhere(pc)?.id == blank?.id
+        let owner: String
+        if let app = package.builtIn {
+            guard WheelStore.place(package.items, owner: app.rawValue, pc: pc) else { throw RingFileError.full }
+            owner = app.rawValue
+        } else {
+            var profiles = list(pc)
+            let known = position(package, profiles)
+            guard known != nil || profiles.count < limit else { throw RingFileError.full }
+            let profile = RingProfile(id: known.map { profiles[$0].id } ?? newID(profiles), name: package.name,
+                                      tint: package.tint ?? RingProfile.white, exe: package.app)
+            owner = profile.id
+            // In the outbox first, so that the copy of the PC never erases them.
+            post(owner, pc)
+            guard WheelStore.place(package.items, owner: owner, pc: pc) else {
+                if known == nil { UserDefaults.standard.set(outbox(pc).filter { $0 != owner }, forKey: WheelStore.key(pc, "ringOutbox")) }
+                throw RingFileError.full
+            }
+            var pictures = icons(pc)
+            pictures[owner] = package.icon.flatMap { Data(base64Encoded: $0) }
+            UserDefaults.standard.set(pictures, forKey: WheelStore.key(pc, "ringIcons"))
+            if let known { profiles[known] = profile } else { profiles.append(profile) }
+            save(profiles, pc)
+        }
+        if let blank, blank.id != owner { remove(blank.id, pc: pc) }
+        if package.app.isEmpty, served || everywhere(pc) == nil { setEverywhere(owner, pc) }
+        return owner
+    }
+
+    // MARK: Wherever there is no other ring
+
+    static func everywhere(_ pc: String? = nil) -> RingProfile? {
+        UserDefaults.standard.string(forKey: WheelStore.key(pc, "ringEverywhere")).flatMap { find($0, pc: pc) }
+    }
+
+    static func setEverywhere(_ id: String?, _ pc: String?) {
+        UserDefaults.standard.set(id, forKey: WheelStore.key(pc, "ringEverywhere"))
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
@@ -67,7 +236,7 @@ enum RingProfiles {
 
     static func receiveIcon(_ message: [String: Any]) {
         guard let id = message["id"] as? String, find(id) != nil, let text = message["png"] as? String,
-              text.utf8.count <= 32 * 1024, let data = Data(base64Encoded: text), UIImage(data: data) != nil else { return }
+              !outbox(nil).contains(id), RingPackage.goodIcon(text), let data = Data(base64Encoded: text) else { return }
         var icons = icons(nil)
         guard icons[id] != data else { return }
         icons[id] = data
@@ -75,8 +244,10 @@ enum RingProfiles {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
+    static func iconData(_ id: String, pc: String? = nil) -> Data? { icons(pc)[id] }
+
     static func icon(_ id: String, pc: String? = nil) -> UIImage? {
-        guard let data = icons(pc)[id] else { return nil }
+        guard let data = iconData(id, pc: pc) else { return nil }
         if let image = images.object(forKey: data as NSData) { return image }
         guard let image = UIImage(data: data) else { return nil }
         images.setObject(image, forKey: data as NSData)

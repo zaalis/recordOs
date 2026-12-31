@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import VisionPro
 
@@ -185,7 +186,7 @@ final class WheelTests: XCTestCase {
     private func withPC(_ body: () throws -> Void) rethrows {
         let defaults = UserDefaults.standard
         let selected = defaults.string(forKey: "selectedRing")
-        let keys = ["ringDocument", "ringProfiles", "ringIcons"].map { $0 + ".profiles-test" }
+        let keys = ["ringDocument", "ringProfiles", "ringIcons", "ringOutbox", "ringEverywhere"].map { $0 + ".profiles-test" }
         keys.forEach(defaults.removeObject)
         defaults.set(keys[0], forKey: "selectedRing")
         defer {
@@ -271,5 +272,173 @@ final class WheelTests: XCTestCase {
         XCTAssertEqual(WheelCatalog.badge(.keys([[17, 16, 90]])), "Ctrl + Shift + Z")
         XCTAssertEqual(WheelCatalog.badge(.keys([[122], [97], [46]])), "F11 Num 1 Del")
         for key in WheelCatalog.keys { XCTAssertTrue(Shortcut(label: key.name, keys: [key.code]).valid, key.name) }
+    }
+
+    // MARK: Rings made or imported on the iPad
+
+    func testTheHarmfulShortcutsAreThoseOfThePC() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "harmful-keys", withExtension: "json"))
+        let cases = try JSONDecoder().decode([String: [[UInt16]]].self, from: Data(contentsOf: url))
+        for keys in try XCTUnwrap(cases["blocked"]) { XCTAssertTrue(Shortcut.harmful(keys), "\(keys)") }
+        for keys in try XCTUnwrap(cases["allowed"]) { XCTAssertFalse(Shortcut.harmful(keys), "\(keys)") }
+    }
+
+    func testAWhiteRingWaitsForThePCAndSurvivesItsCopy() throws {
+        try withPC {
+            let ring = try RingProfiles.create(pc: nil)
+            XCTAssertEqual(CreativeApp.current(choice: "auto", detected: nil), .custom(ring))
+            XCTAssertEqual(CreativeApp.current(choice: "auto", detected: .maya), .maya)
+            XCTAssertTrue(CreativeApp.custom(ring).pale)
+            WheelStore.set(Shortcut(label: "Copier", keys: [17, 67]), page: ring.root, seat: 0)
+
+            // The PC knows nothing of it, and has newer shortcuts of its own.
+            RingProfiles.receive(["profiles": [figma]])
+            XCTAssertEqual(RingProfiles.list().map(\.name), ["Figma", ring.name])
+            let maya: [String: Any] = ["maya.object.2": ["label": "Go", "keys": [87]] as [String: Any]]
+            let later = Int64(Date().timeIntervalSince1970 * 1000) + 60_000
+            let remote = try XCTUnwrap(RingDocument(message: ["updated": later, "items": maya]))
+            let merged = try XCTUnwrap(WheelStore.merge(remote))
+            XCTAssertEqual(Set(merged.items.keys), ["maya.object.2", ring.root + ".0"])
+            XCTAssertGreaterThan(merged.updated, later)
+
+            let message = try XCTUnwrap(RingProfiles.messages().first)
+            XCTAssertEqual(message["t"] as? String, "ring.adopt")
+            XCTAssertEqual(message["exe"] as? String, "")
+            RingProfiles.settled(ring.id)
+            XCTAssertTrue(RingProfiles.messages().isEmpty)
+
+            RingProfiles.remove(ring.id, pc: nil)
+            XCTAssertEqual(RingProfiles.messages().first?["t"] as? String, "ring.forget")
+            // Not back while the PC still lists it.
+            RingProfiles.receive(["profiles": [["id": ring.id, "name": "Ma roue", "tint": "#ffffff", "exe": ""]]])
+            XCTAssertTrue(RingProfiles.list().isEmpty)
+            XCTAssertNil(RingProfiles.everywhere())
+            XCTAssertEqual(Array(WheelStore.document().items.keys), ["maya.object.2"])
+        }
+    }
+
+    private func write(_ package: RingPackage, in folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(package).write(to: folder.appendingPathComponent(package.fileName))
+    }
+
+    func testAFolderOfRingsIsReadWithoutItsHarmfulShortcuts() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let items = ["main.0": Shortcut(label: "Vue", keys: [], use: "folder"),
+                     "f0.1": Shortcut(label: "Zoom", keys: [90]),
+                     "main.3": Shortcut(label: "Enregistrer", keys: [18, 115])]
+        try write(RingPackage(app: "figma.exe", name: "Figma", tint: "#a259ff", items: items),
+                  in: folder.appendingPathComponent("a/b"))
+        try write(RingPackage(app: "", name: "Dessin", tint: "#ffffff", items: [:]), in: folder)
+        try Data("not a ring".utf8).write(to: folder.appendingPathComponent("bad.recordring"))
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("other.json"))
+
+        let offers = try await RingOffer.read([folder])
+        XCTAssertEqual(offers.map(\.package.name), ["Dessin", "Figma"])
+        XCTAssertEqual(offers[1].blocked.map(\.label), ["Enregistrer"])
+        XCTAssertEqual(Set(offers[1].package.items.keys), ["main.0", "f0.1"])
+
+        do {
+            _ = try await RingOffer.read([folder.appendingPathComponent("bad.recordring")])
+            XCTFail("read a file that is not a ring")
+        } catch { XCTAssertEqual(error as? RingFileError, .foreign) }
+        let bare = folder.appendingPathComponent("empty")
+        try FileManager.default.createDirectory(at: bare, withIntermediateDirectories: true)
+        do {
+            _ = try await RingOffer.read([bare])
+            XCTFail("found a ring in an empty folder")
+        } catch { XCTAssertEqual(error as? RingFileError, .empty) }
+    }
+
+    func testAnImportTakesThePlaceOfTheBlankRing() throws {
+        try withPC {
+            let blank = try RingProfiles.create(pc: nil)
+            let shared = RingPackage(app: "", name: "Dessin", tint: "#ffffff", items: [
+                "main.0": Shortcut(label: "Zoom", keys: [90]), "main.1": Shortcut(label: "Piège", keys: [91, 82])
+            ])
+            let id = try RingProfiles.install(shared, pc: nil, from: blank.id)
+            XCTAssertEqual(RingProfiles.list().map(\.name), ["Dessin"])
+            XCTAssertEqual(RingProfiles.everywhere()?.id, id)
+            XCTAssertEqual(Array(WheelStore.document().items.keys), [id + ".main.0"])
+
+            // Exported, read again and imported: the same ring, once.
+            let profile = try XCTUnwrap(RingProfiles.find(id))
+            let package = try XCTUnwrap(RingPackage(exporting: .custom(profile), pc: nil))
+            let file = try Data(contentsOf: RingFile(package: package).write())
+            XCTAssertEqual(try RingPackage.parse(file), package)
+            XCTAssertEqual(RingProfiles.replaced(by: package, pc: nil), "Dessin")
+            XCTAssertEqual(try RingProfiles.install(package, pc: nil), id)
+            XCTAssertEqual(RingProfiles.list().count, 1)
+
+            // A built-in application keeps its own seats.
+            let maya = RingPackage(app: "maya", name: "Maya", items: ["object.2": Shortcut(label: "Go", keys: [87])])
+            XCTAssertEqual(try RingProfiles.install(maya, pc: nil), "maya")
+            XCTAssertEqual(WheelStore.document().items["maya.object.2"]?.label, "Go")
+        }
+    }
+
+    func testUnsoundFilesAreRefused() throws {
+        func fails(_ change: (inout RingPackage) -> Void) throws -> Bool {
+            var package = RingPackage(app: "figma.exe", name: "Figma", tint: "#a259ff",
+                                      items: ["main.0": Shortcut(label: "Zoom", keys: [90])])
+            change(&package)
+            return (try? RingPackage.parse(try JSONEncoder().encode(package))) == nil
+        }
+        XCTAssertFalse(try fails { _ in })
+        XCTAssertTrue(try fails { $0.format = "other" })
+        XCTAssertTrue(try fails { $0.version = 2 })
+        XCTAssertTrue(try fails { $0.app = "..\\figma.exe" })
+        XCTAssertTrue(try fails { $0.app = "blender.exe" })
+        XCTAssertTrue(try fails { $0.name = "a\nb" })
+        XCTAssertTrue(try fails { $0.tint = "red" })
+        XCTAssertTrue(try fails { $0.icon = "AAAA" })
+        XCTAssertTrue(try fails { $0.items["main.8"] = Shortcut(label: "Zoom", keys: [90]) })
+        XCTAssertTrue(try fails { $0.items["f1.0"] = Shortcut(label: "Zoom", keys: [], use: "folder") })
+        XCTAssertTrue(try fails { $0.items["main.1"] = Shortcut(label: "Zoom", keys: [], use: "menu:x") })
+    }
+
+    /// Pictures of the pages, kept with the results of the build.
+    @MainActor func testThePagesAreDrawn() async throws {
+        let defaults = UserDefaults.standard
+        let selected = defaults.string(forKey: "selectedRing")
+        let keys = ["ringDocument", "ringProfiles", "ringIcons", "ringOutbox", "ringEverywhere"].map { $0 + ".pictures" }
+        defaults.set(keys[0], forKey: "selectedRing")
+        defer {
+            keys.forEach(defaults.removeObject)
+            defaults.set(selected, forKey: "selectedRing")
+        }
+        let model = ClientModel()
+        let blank = try RingProfiles.create(pc: nil)
+        model.ringShown = blank.id
+        try await picture("white-ring-blank", ScrollView { VStack(spacing: 24) { RingSettings() }.padding(24) }.environmentObject(model))
+
+        let shared = RingPackage(app: "", name: "Dessin", tint: "#ffffff", items: [
+            "main.0": Shortcut(label: "Copier", keys: [17, 67]), "main.1": Shortcut(label: "Coller", keys: [17, 86]),
+            "main.2": Shortcut(label: "Vue", keys: [], use: "folder"), "f2.0": Shortcut(label: "Zoom", keys: [90]),
+            "main.4": Shortcut(label: "Annuler", keys: [17, 90]), "main.5": Shortcut(label: "Enregistrer", keys: [18, 115]),
+            "main.6": Shortcut(label: "Ouvrir", keys: [91, 82])
+        ])
+        let request = RingImport(offers: [RingOffer(shared)], pc: nil, from: blank.id)
+        try await picture("import", RingImportSheet(request: request) { _ in })
+        model.ringShown = try RingProfiles.install(shared, pc: nil, from: blank.id)
+        try await picture("white-ring", ScrollView { VStack(spacing: 24) { RingSettings() }.padding(24) }.environmentObject(model))
+    }
+
+    @MainActor private func picture<V: View>(_ name: String, _ view: V) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view.background(Color.black).preferredColorScheme(.dark))
+        window.overrideUserInterfaceStyle = .dark
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(900))
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        window.isHidden = true
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

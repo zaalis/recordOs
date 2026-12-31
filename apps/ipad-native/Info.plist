@@ -17,5 +17,52 @@
     </dict>
     <key>UIApplicationSupportsIndirectInputEvents</key>
     <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.zaalis.recordos.ring</string>
+            <key>UTTypeDescription</key>
+            <string>Roue Record OS</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeIconFiles</key>
+            <array>
+                <string>RingFile64.png</string>
+                <string>RingFile320.png</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>recordring</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Roue Record OS</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleTypeIconFiles</key>
+            <array>
+                <string>RingFile64.png</string>
+                <string>RingFile320.png</string>
+            </array>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.zaalis.recordos.ring</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
