@@ -14,8 +14,11 @@ private enum Page: Int, CaseIterable {
 }
 
 /// The screens reached from Settings and from the home tiles.
-private enum SettingRoute: Hashable, CaseIterable {
-    case connection, ring, pencil, session, latency
+private enum SettingRoute: Hashable {
+    case connection, ring, pencil, session, latency, privacy, terms, notices, about
+
+    static let preferences: [SettingRoute] = [.connection, .ring, .pencil, .session, .latency]
+    static let legal: [SettingRoute] = [.privacy, .terms, .notices]
 
     var title: String {
         switch self {
@@ -24,6 +27,10 @@ private enum SettingRoute: Hashable, CaseIterable {
         case .pencil: return "Apple Pencil"
         case .session: return localized("Session et affichage", "Session and display")
         case .latency: return localized("Latence", "Latency")
+        case .privacy: return LegalDocument.privacy.title
+        case .terms: return LegalDocument.terms.title
+        case .notices: return LegalDocument.notices.title
+        case .about: return localized("À propos", "About")
         }
     }
     var symbol: String {
@@ -33,6 +40,10 @@ private enum SettingRoute: Hashable, CaseIterable {
         case .pencil: return "applepencil"
         case .session: return "display"
         case .latency: return "stopwatch"
+        case .privacy: return LegalDocument.privacy.symbol
+        case .terms: return LegalDocument.terms.symbol
+        case .notices: return LegalDocument.notices.symbol
+        case .about: return "info"
         }
     }
     var color: Color {
@@ -42,6 +53,7 @@ private enum SettingRoute: Hashable, CaseIterable {
         case .pencil: return Color(hex: 0xff9f0a)
         case .session: return Theme.blue
         case .latency: return Color(hex: 0xff375f)
+        case .privacy, .terms, .notices, .about: return Color(hex: 0x7c7c82)
         }
     }
 }
@@ -68,10 +80,11 @@ struct Workspace: View {
                 case .settings: SettingsView { path = [$0] }
                 }
             }
+            .clearingTabs()
             .id(language)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingRoute.self) { route in
-                SubPage(route: route)
+                SubPage(route: route).clearingTabs()
             }
         }
         .safeAreaInset(edge: .bottom) { tabs }
@@ -137,6 +150,14 @@ struct Workspace: View {
     }
 }
 
+private extension View {
+    /// The tab bar floats over the pages, and iPadOS does not always pass its height on to the pages
+    /// of a navigation stack: each one keeps that room at its foot, so the last row stays reachable.
+    func clearingTabs() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 72).allowsHitTesting(false) }
+    }
+}
+
 private struct PageTitle: View {
     let text: String
     var body: some View {
@@ -175,6 +196,10 @@ private struct SubPage: View {
         case .pencil: PencilSettings()
         case .session: SessionSettings()
         case .latency: LatencyView()
+        case .privacy: LegalText(document: .privacy)
+        case .terms: LegalText(document: .terms)
+        case .notices: LegalText(document: .notices)
+        case .about: AboutView()
         }
     }
 }
@@ -558,14 +583,7 @@ private struct SettingsView: View {
         ScrollView {
             VStack(spacing: 24) {
                 PageTitle(text: localized("Réglages", "Settings"))
-                Group_ {
-                    ForEach(SettingRoute.allCases, id: \.self) { route in
-                        Button { open(route) } label: {
-                            SettingRow(title: route.title, symbol: route.symbol, color: route.color, last: route == SettingRoute.allCases.last) { Chevron() }
-                        }
-                        .buttonStyle(RowButton())
-                    }
-                }
+                rows(SettingRoute.preferences)
                 Group_ {
                     ChoiceRow(title: localized("Style des icônes", "Icon style"), symbol: "paintpalette.fill",
                               selection: $look.style, options: IconStyle.allCases.map { ($0, $0.title) })
@@ -575,11 +593,29 @@ private struct SettingsView: View {
                     ChoiceRow(title: localized("Langue", "Language"), symbol: "globe", last: true,
                               selection: $language, options: Translations.languages)
                 }
+                VStack(spacing: 8) {
+                    Text(localized("Légal", "Legal")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
+                        .accessibilityAddTraits(.isHeader)
+                    rows(SettingRoute.legal)
+                }
+                rows([.about])
             }
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
             .padding(24)
             .animation(.smooth, value: look.style)
+        }
+    }
+
+    private func rows(_ routes: [SettingRoute]) -> some View {
+        Group_ {
+            ForEach(routes, id: \.self) { route in
+                Button { open(route) } label: {
+                    SettingRow(title: route.title, symbol: route.symbol, color: route.color, last: route == routes.last) { Chevron() }
+                }
+                .buttonStyle(RowButton())
+            }
         }
     }
 

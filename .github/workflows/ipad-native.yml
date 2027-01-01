@@ -72,6 +72,9 @@ jobs:
           test ! -e Payload/VisionPro.app/_CodeSignature
           test -f Payload/VisionPro.app/Frameworks/WebRTC.framework/WebRTC
           plutil -lint Payload/VisionPro.app/Info.plist
+          plutil -lint Payload/VisionPro.app/PrivacyInfo.xcprivacy
+          test -f Payload/VisionPro.app/en.lproj/InfoPlist.strings
+          plutil -extract 'UISupportedInterfaceOrientations~ipad' json -o - Payload/VisionPro.app/Info.plist | grep -q PortraitUpsideDown
           plutil -extract MinimumOSVersion raw Payload/VisionPro.app/Info.plist | grep -Fx 17.0
           ditto -c -k --keepParent Payload VisionPro.ipa
           unzip -tq VisionPro.ipa

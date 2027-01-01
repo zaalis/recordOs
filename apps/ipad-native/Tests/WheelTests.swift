@@ -425,6 +425,20 @@ final class WheelTests: XCTestCase {
         try await picture("white-ring", ScrollView { VStack(spacing: 24) { RingSettings() }.padding(24) }.environmentObject(model))
     }
 
+    /// The first screen, the legal pages and « About », kept as pictures too.
+    @MainActor func testTheLegalPagesAreDrawn() async throws {
+        let model = ClientModel()
+        try await picture("legal-welcome", LegalWelcome().environmentObject(model))
+        try await picture("legal-privacy", ScrollView { LegalText(document: .privacy).padding(24) })
+        try await picture("about", ScrollView { VStack(spacing: 24) { AboutView() }.padding(24) })
+        let defaults = UserDefaults.standard
+        defer { defaults.removeObject(forKey: "language") }
+        for (language, _) in Translations.languages {
+            defaults.set(language, forKey: "language")
+            for document in LegalDocument.allCases { XCTAssertFalse(document.sections.isEmpty) }
+        }
+    }
+
     @MainActor private func picture<V: View>(_ name: String, _ view: V) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)

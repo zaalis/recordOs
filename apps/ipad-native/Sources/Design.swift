@@ -23,6 +23,17 @@ enum Translations {
 
     private static let rows = """
     Accueil|Inicio|Start
+    À propos|Acerca de|Über
+    Légal|Legal|Rechtliches
+    Politique de confidentialité|Política de privacidad|Datenschutzerklärung
+    Conditions d’utilisation|Condiciones de uso|Nutzungsbedingungen
+    Mentions légales|Aviso legal|Impressum
+    Version|Versión|Version
+    Éditeur|Editor|Herausgeber
+    Assistance|Asistencia|Support
+    Accepter et continuer|Aceptar y continuar|Akzeptieren und fortfahren
+    Avant de commencer, prenez connaissance de ces documents.|Antes de empezar, consulta estos documentos.|Lies vor dem Start diese Dokumente.
+    En touchant « Accepter et continuer », vous acceptez les conditions d’utilisation et la politique de confidentialité.|Al tocar «Aceptar y continuar», aceptas las condiciones de uso y la política de privacidad.|Mit „Akzeptieren und fortfahren“ stimmst du den Nutzungsbedingungen und der Datenschutzerklärung zu.
     Jumelage|Vinculación|Koppeln
     Réglages|Ajustes|Einstellungen
     Câble USB|Cable USB|USB-Kabel

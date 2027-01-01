@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "Record OS looks for nearby PCs and connects to the Windows PC you choose.";
+"NSCameraUsageDescription" = "Record OS uses the camera to scan the pairing QR code shown on your PC.";

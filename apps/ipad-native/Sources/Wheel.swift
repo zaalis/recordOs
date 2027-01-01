@@ -1181,21 +1181,12 @@ struct RingSettings: View {
         return nil
     }
 
-    /// Its name and where it serves, then the files.
+    /// Its name and where it serves, then its removal.
     private var details: some View {
         VStack(spacing: 24) {
             if let own { identity(own) }
-            Group_ {
-                action(localized("Importer un fichier", "Import a file"), "doc") { choose(folder: false) }
-                action(localized("Importer un dossier", "Import a folder"), "folder") { choose(folder: true) }
-                if let package = RingPackage(exporting: app, pc: computer?.fingerprint) {
-                    ShareLink(item: RingFile(package: package), preview: SharePreview(package.fileName)) {
-                        SettingRow(title: localized("Exporter", "Export"), symbol: "square.and.arrow.up",
-                                   color: Color(hex: 0x30b14f), last: own == nil) { EmptyView() }
-                    }
-                    .buttonStyle(RowButton())
-                }
-                if own != nil {
+            if own != nil {
+                Group_ {
                     Button { removing = true } label: {
                         SettingRow(title: localized("Supprimer la roue", "Delete the ring"), symbol: "trash",
                                    color: Color(hex: 0xff453a), last: true) { EmptyView() }
@@ -1227,13 +1218,6 @@ struct RingSettings: View {
         }
     }
 
-    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            SettingRow(title: title, symbol: symbol, color: Theme.blue) { EmptyView() }
-        }
-        .buttonStyle(RowButton())
-    }
-
     private func choose(folder: Bool) {
         self.folder = folder
         choosing = true
@@ -1250,7 +1234,34 @@ struct RingSettings: View {
         return [root] + children.map(\.page)
     }
 
+    /// What the ring is for on the first line, the ring files on the second.
     private var toolbar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            pickers
+            files
+        }
+    }
+
+    private var files: some View {
+        HStack(spacing: 10) {
+            Menu {
+                Button { choose(folder: false) } label: {
+                    Label(localized("Importer un fichier", "Import a file"), systemImage: "doc")
+                }
+                Button { choose(folder: true) } label: {
+                    Label(localized("Importer un dossier", "Import a folder"), systemImage: "folder")
+                }
+            } label: { chip("square.and.arrow.down", localized("Importer", "Import")) }
+            if let package = RingPackage(exporting: app, pc: computer?.fingerprint) {
+                ShareLink(item: RingFile(package: package), preview: SharePreview(package.fileName)) {
+                    chip("square.and.arrow.up", localized("Exporter", "Export"), menu: false)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    private var pickers: some View {
         HStack(spacing: 10) {
             if let computer {
                 Menu {
@@ -1287,11 +1298,11 @@ struct RingSettings: View {
         }
     }
 
-    private func chip(_ symbol: String, _ title: String) -> some View {
+    private func chip(_ symbol: String, _ title: String, menu: Bool = true) -> some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
             Text(title).lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down").font(.caption)
+            if menu { Image(systemName: "chevron.up.chevron.down").font(.caption) }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)

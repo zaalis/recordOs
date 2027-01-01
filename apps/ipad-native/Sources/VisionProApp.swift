@@ -6,13 +6,22 @@ import WebRTC
 struct VisionProApp: App {
     @StateObject private var model = ClientModel()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Legal.key) private var accepted = 0
 
     var body: some Scene {
         WindowGroup {
-            Workspace()
-                .environmentObject(model)
-                .environmentObject(model.cable)
-                .preferredColorScheme(.dark)
+            // Nothing of the app exists until the terms are accepted: there is no way round the screen.
+            Group {
+                if accepted >= Legal.version {
+                    Workspace()
+                } else {
+                    LegalWelcome()
+                }
+            }
+            .environmentObject(model)
+            .environmentObject(model.cable)
+            .preferredColorScheme(.dark)
+            .onChange(of: accepted) { _, _ in model.foreground() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -141,10 +150,12 @@ final class ClientModel: ObservableObject {
             // Published fires before the property changes: act on the next turn.
             Task { @MainActor in self?.cableChanged(peer) }
         }
-        cable.start()
+        if Legal.accepted { cable.start() }
     }
 
     func foreground() {
+        // No link to a PC, and no permission asked, before the terms are accepted.
+        guard Legal.accepted else { return }
         cable.start()
         if let pc = resume, attempt == nil { connect(pc) }
         resume = nil
