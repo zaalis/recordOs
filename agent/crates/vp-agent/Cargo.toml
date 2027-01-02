@@ -1,10 +1,10 @@
 [package]
 name = "vp-agent"
 description = "Vision-Pro macOS agent core: security, pairing, signaling, capture, encoding, WebRTC and input."
-build = "build.rs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "build.rs"
 publish = false
 
 [lib]
@@ -51,6 +51,7 @@ rand = "0.8"
 zeroize = "1"
 subtle = "2"
 base64 = "0.22"
+plist = "1"
 str0m = { version = "0.23.1", default-features = false, features = ["rust-crypto"] }
 mdns-sd = "0.13"
 if-addrs = "0.13"
@@ -62,8 +63,8 @@ mime_guess = "2"
 rust-embed = { version = "8", features = ["include-exclude"] }
 openh264 = "0.9"
 
-[build-dependencies]
-cc = "1"
-
 [dev-dependencies]
 vp-relay = { path = "../vp-relay" }
+
+[build-dependencies]
+cc = "1"

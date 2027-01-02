@@ -156,14 +156,21 @@ extern "C" {
         rotation: f64,
         flags: u64,
     );
-    pub fn vp_magnify(phase: i32, magnification: f64, x: f64, y: f64);
 
     pub fn vp_frontmost_app(
+        pid: *mut i32,
         bundle_id: *mut c_char,
         bundle_len: usize,
-        name: *mut c_char,
-        name_len: usize,
+        path: *mut c_char,
+        path_len: usize,
     ) -> bool;
+    pub fn vp_running_apps(out: *mut c_char, len: usize) -> bool;
+    pub fn vp_file_icon(path: *const c_char, rgba: *mut u8, len: usize) -> bool;
+    pub fn vp_file_panel(kind: i32, name: *const c_char, out: *mut c_char, len: usize) -> bool;
+    pub fn vp_layout_refresh();
+    pub fn vp_key_char(keycode: u16) -> u16;
+    pub fn vp_keycode_for_char(unit: u16) -> i32;
+    pub fn vp_prioritize_thread();
     pub fn vp_computer_name(out: *mut c_char, len: usize) -> bool;
     pub fn vp_cpu_brand(out: *mut c_char, len: usize) -> bool;
     pub fn vp_wake_acquire() -> u32;

@@ -15,16 +15,16 @@ export interface KnownComputer {
   port: number;
   pairedAt: number;
   lastConnectedAt: number | null;
-  /** Relay announced by this Mac during its last session; used when the Mac is not on this network. */
+  /** Relay announced by this PC during its last session; used when the PC is not on this network. */
   relayUrl?: string;
-  /** USB cable endpoints this Mac announced; tried when the Mac is not reachable over Wi-Fi. */
+  /** USB cable endpoints this PC announced; tried when the PC is not reachable over Wi-Fi. */
   usbUrls?: string[];
 }
 
 export type ControlMode = 'direct' | 'trackpad' | 'pencil';
 export type StageMode = 'stream' | 'tablet';
 export type PinchAction = 'zoom-view' | 'zoom-app';
-export type ThreeFingerAction = 'none' | 'mission-control' | 'show-desktop' | 'switch-app' | 'spaces';
+export type ThreeFingerAction = 'none' | 'task-view' | 'show-desktop' | 'switch-app' | 'desktops';
 export type PencilFingers = 'navigate' | 'ignore' | 'touch';
 
 export interface Preferences {
@@ -41,12 +41,12 @@ export interface Preferences {
   tapToClick: boolean;
   pinchAction: PinchAction;
   threeFingerSwipe: ThreeFingerAction;
-  /** Apple Pencil acts as a macOS tablet pen (pressure, tilt) instead of a plain mouse. */
-  pencilTablet: boolean;
+  pencilWindowsInk: boolean;
   pencilHover: boolean;
   pencilPressureCurve: 'soft' | 'linear' | 'firm';
   pencilFingers: PencilFingers;
   twoFingerTapUndo: boolean;
+  commandAsCtrl: boolean;
   autoHideToolbar: boolean;
   autoProfiles: boolean;
   showStats: boolean;
@@ -70,25 +70,26 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // Pinch controls the remote app by default. The former local-only zoom is
   // still available in Settings for users who need to inspect small UI text.
   pinchAction: 'zoom-app',
-  threeFingerSwipe: 'mission-control',
-  pencilTablet: true,
+  threeFingerSwipe: 'task-view',
+  pencilWindowsInk: true,
   pencilHover: true,
   pencilPressureCurve: 'linear',
   pencilFingers: 'navigate',
   twoFingerTapUndo: true,
+  commandAsCtrl: true,
   autoHideToolbar: true,
   autoProfiles: true,
   showStats: false,
   showLocalCursor: true,
   toolbar: { edge: 'bottom', offset: 0.5, collapsed: false },
-  activeProfileId: 'macos',
+  activeProfileId: 'windows',
   keyboardExtras: [],
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function db(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+  dbPromise ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
@@ -98,12 +99,8 @@ function db(): Promise<IDBDatabase> {
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-  }).catch((error: unknown) => {
-    // A transient IndexedDB failure must not poison all later retries.
-    dbPromise = null;
-    throw error;
   });
-  return dbPromise as Promise<IDBDatabase>;
+  return dbPromise;
 }
 
 function run<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -112,10 +109,8 @@ function run<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore)
       new Promise<T>((resolve, reject) => {
         const tx = database.transaction(store, mode);
         const request = fn(tx.objectStore(store));
-        let result: T;
-        request.onsuccess = () => { result = request.result; };
-        tx.oncomplete = () => resolve(result);
-        tx.onabort = () => reject(tx.error ?? request.error ?? new Error('IndexedDB transaction aborted'));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
       }),
   );
 }
@@ -196,7 +191,7 @@ export async function deleteProfile(id: string): Promise<void> {
 }
 
 /** Removes every local secret and pairing (Settings → Reset this iPad). */
-export async function resetEverything(onBlocked?: () => void): Promise<void> {
+export async function resetEverything(): Promise<void> {
   const database = await db();
   database.close();
   dbPromise = null;
@@ -204,6 +199,6 @@ export async function resetEverything(onBlocked?: () => void): Promise<void> {
     const request = indexedDB.deleteDatabase(DB_NAME);
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
-    request.onblocked = () => onBlocked?.();
+    request.onblocked = () => resolve();
   });
 }

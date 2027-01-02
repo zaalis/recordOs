@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile, teste et empaquette Vision-Pro.app et le .dmg.
+# Compile, teste et empaquette Record OS.app et le .dmg.
 #   scripts/build-macos.sh              → architecture du Mac courant
 #   scripts/build-macos.sh --universal  → binaire universel Apple silicon + Intel
 set -euo pipefail
@@ -30,5 +30,5 @@ npm run tauri -w @vision-pro/desktop -- build ${target_args[@]+"${target_args[@]
 
 echo
 echo "✓ Terminé"
-echo "  Application : $bundle_dir/macos/Vision-Pro.app"
+echo "  Application : $bundle_dir/macos/Record OS.app"
 echo "  Image disque : $bundle_dir/dmg/"

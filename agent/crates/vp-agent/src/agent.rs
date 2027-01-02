@@ -47,11 +47,26 @@ pub struct Core {
     pub usb_simulation: RwLock<Option<crate::usb::Simulation>>,
     /// Set after a firewall change so the next scan does not reuse a cached diagnosis.
     pub usb_diagnostics_stale: std::sync::atomic::AtomicBool,
+    /// iPads reachable through the cable tunnel (no network involved).
+    pub cable: RwLock<crate::cable::CableStatus>,
+    pub cable_peers: crate::cable::CablePeers,
     network_refresh: Mutex<()>,
+}
+
+impl Core {
+    /// Identifies the local certificate authority; public, the iPad app pins the PC with it.
+    pub(crate) fn authority_digest(&self) -> String {
+        self.authority
+            .read()
+            .as_ref()
+            .map(|a| crate::cable::authority_digest(&a.cert_der))
+            .unwrap_or_default()
+    }
 }
 
 struct Service {
     // Dropped first: the monitor must stop before discovery and the servers go away.
+    _cable: crate::cable::Monitor,
     _usb: crate::usb::Monitor,
     _server: ServerHandle,
     _discovery: Option<Arc<Discovery>>,
@@ -91,6 +106,7 @@ pub struct StatusSnapshot {
     pub store_integrity_warning: bool,
     pub version: String,
     pub usb: crate::usb::UsbStatus,
+    pub cable: crate::cable::CableStatus,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,6 +185,8 @@ impl Agent {
             usb_wake: Mutex::new(None),
             usb_simulation: RwLock::new(None),
             usb_diagnostics_stale: std::sync::atomic::AtomicBool::new(false),
+            cable: RwLock::new(crate::cable::CableStatus::default()),
+            cable_peers: crate::cable::CablePeers::default(),
             network_refresh: Mutex::new(()),
         });
 
@@ -231,6 +249,7 @@ impl Agent {
     }
 
     pub fn start_service(&self) -> anyhow::Result<()> {
+        crate::bridge::sync_addon(self.core.settings.read().input.detect_active_app);
         let mut service = self.service.lock();
         if service.is_some() {
             return Ok(());
@@ -248,6 +267,8 @@ impl Agent {
                     &core.hostname,
                     &core.cert_ips.read(),
                     settings.network.https_port,
+                    &identity.fingerprint,
+                    &core.authority_digest(),
                     core.nearby.clone(),
                 )
                 .map_err(|e| tracing::warn!(error = %e, "mDNS unavailable"))
@@ -259,6 +280,7 @@ impl Agent {
             *core.discovery.write() = discovery.clone();
             // Detects tablets on the USB bus and keeps addresses fresh (Wi-Fi changes, cables).
             let usb = crate::usb::Monitor::start(core.clone());
+            let cable = crate::cable::Monitor::start(core.clone());
             let maintenance = tokio::spawn(maintenance_loop(core.clone()));
             let relay = match (&settings.network.mode, &settings.network.relay_url) {
                 (crate::config::NetworkMode::RemoteAccess, Some(url)) => {
@@ -274,6 +296,7 @@ impl Agent {
                 _ => None,
             };
             Ok(Service {
+                _cable: cable,
                 _usb: usb,
                 _server: server,
                 _discovery: discovery,
@@ -289,7 +312,7 @@ impl Agent {
                 self.core.audit.record(
                     Severity::Info,
                     "service.started",
-                    "Vision-Pro service started.",
+                    "Record OS service started.",
                 );
                 let _ = self.core.events.send(AgentEvent::ServiceChanged {
                     running: true,
@@ -328,7 +351,7 @@ impl Agent {
             self.core.audit.record(
                 Severity::Info,
                 "service.stopped",
-                "Vision-Pro service stopped.",
+                "Record OS service stopped.",
             );
             let _ = self.core.events.send(AgentEvent::ServiceChanged {
                 running: false,
@@ -370,6 +393,11 @@ impl Agent {
             store_integrity_warning: self.core.devices.read().integrity_warning,
             version: crate::VERSION.to_string(),
             usb: self.core.usb.read().clone(),
+            cable: if service.is_some() {
+                self.core.cable.read().clone()
+            } else {
+                crate::cable::CableStatus::default()
+            },
         }
     }
 
@@ -413,7 +441,7 @@ impl Agent {
             Severity::Notice,
             "usb.network-allowed",
             format!(
-                "La liaison USB « {} » est désormais un réseau privé autorisé pour Vision-Pro.",
+                "La liaison USB « {} » est désormais un réseau privé autorisé pour Record OS.",
                 link.alias
             ),
         );
@@ -429,7 +457,7 @@ impl Agent {
     pub fn open_connect_window(&self, refresh: bool) -> anyhow::Result<ConnectInfo> {
         anyhow::ensure!(
             self.is_running(),
-            "Start Vision-Pro before connecting a device."
+            "Start Record OS before connecting a device."
         );
         let window = if refresh {
             self.core.pairing.refresh_window()
@@ -676,6 +704,15 @@ impl Agent {
         let _ = self.core.events.send(AgentEvent::SettingsChanged);
         if previous.network.usb_direct != next.network.usb_direct {
             crate::usb::wake(&self.core);
+        }
+        if previous.input.detect_active_app != next.input.detect_active_app {
+            crate::bridge::sync_addon(next.input.detect_active_app);
+        }
+        if previous.display.send_video != next.display.send_video {
+            // Tablets come straight back and get, or lose, the picture.
+            self.core
+                .sessions
+                .end_all(crate::session::EndReason::Stopped);
         }
 
         let restart = previous.network.https_port != next.network.https_port

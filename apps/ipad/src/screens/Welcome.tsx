@@ -18,7 +18,7 @@ export function Welcome() {
       <div className="ambient" />
       <div className="page-inner welcome">
         <header className="topbar">
-          <span className="wordmark">Vision-Pro</span>
+          <span className="wordmark">Record OS</span>
           <Button variant="ghost" size="sm" onClick={() => setAccount('signin')}>
             Sign in
           </Button>
@@ -30,7 +30,7 @@ export function Welcome() {
             <span className="dim">Everywhere.</span>
           </h1>
           <p className="hero-subtitle vp-animate-in" style={{ animationDelay: '60ms' }}>
-            Turn this iPad into a precise, low-latency interface for your Mac — with touch, Apple Pencil and shortcuts built for creative work.
+            Turn this iPad into a precise, low-latency interface for your Windows PC — with touch, Apple Pencil and shortcuts built for creative work.
           </p>
         </section>
 

@@ -55,7 +55,7 @@ export function AddComputerSheet({ open, onClose }: { open: boolean; onClose: ()
       {agent ? (
         <>
           <p className="vp-caption" style={{ margin: '0 0 8px', fontSize: 15, lineHeight: 1.5 }}>
-            On <b style={{ color: 'var(--vp-text)' }}>{agent.name}</b>, open Vision-Pro and choose <b style={{ color: 'var(--vp-text)' }}>Connect Device</b>. Enter the 6-digit code.
+            On <b style={{ color: 'var(--vp-text)' }}>{agent.name}</b>, open Record OS and choose <b style={{ color: 'var(--vp-text)' }}>Connect Device</b>. Enter the 6-digit code.
           </p>
           <div className="code-inputs">
             {digits.map((digit, index) => (
@@ -82,7 +82,7 @@ export function AddComputerSheet({ open, onClose }: { open: boolean; onClose: ()
           </Button>
         </>
       ) : (
-        <p className="vp-caption">Open this app from the address shown on your Mac to add it.</p>
+        <p className="vp-caption">Open this app from the address shown on your PC to add it.</p>
       )}
       <div style={{ marginTop: 26, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="vp-overline">Another computer</div>

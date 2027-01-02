@@ -1,4 +1,4 @@
-//! USB Direct: a tablet plugged into this Mac with a cable streams over that cable.
+//! USB Direct: a tablet plugged into this PC with a cable streams over that cable.
 //!
 //! A web app cannot open a raw USB pipe, so the cable carries IP: the tablet exposes a USB network
 //! function (iPad Personal Hotspot over USB, Android USB tethering). This module
@@ -63,7 +63,7 @@ pub struct UsbEntry {
     pub names: Vec<String>,
     pub class: String,
     pub compatible_ids: Vec<String>,
-    /// The system reports a problem for this node (typically: no driver installed).
+    /// Windows reports a problem for this node (typically: no driver installed).
     pub problem: bool,
 }
 
@@ -75,8 +75,8 @@ pub struct UsbTablet {
     pub name: String,
     pub vendor_id: u16,
     pub product_id: u16,
-    /// A function of the device has no driver. macOS ships the drivers for iPads and USB
-    /// network functions, so this stays false on a Mac.
+    /// A function of the device has no driver. For an iPad this means the Apple USB drivers
+    /// ("Apple Devices" from the Microsoft Store, or iTunes) are missing.
     pub driver_missing: bool,
 }
 
@@ -100,17 +100,17 @@ pub struct UsbLink {
     pub alias: String,
     pub description: String,
     pub interface_index: u32,
-    /// Address of this Mac on the cable.
+    /// Address of this PC on the cable.
     pub local_ip: Ipv4Addr,
     /// Address of the tablet on the cable (the tethering gateway).
     pub peer_ip: Option<Ipv4Addr>,
     pub kind: TabletKind,
     pub device_name: String,
-    /// Signaling endpoint the tablet uses to reach this Mac through the cable.
+    /// Signaling endpoint the tablet uses to reach this PC through the cable.
     pub url: String,
     pub network: NetworkCategory,
     pub firewall: FirewallState,
-    /// macOS currently sends this Mac's Internet traffic through the tablet (its mobile data).
+    /// Windows currently sends this PC's Internet traffic through the tablet (its mobile data).
     pub internet: bool,
     pub simulated: bool,
 }
@@ -518,7 +518,7 @@ pub fn apply(core: &Arc<Core>, next: UsbStatus) {
         } else if device.kind == TabletKind::Android {
             " Activez le partage de connexion USB sur l’appareil pour diffuser par câble.".into()
         } else {
-            " Activez le Partage de connexion sur l’iPad pour diffuser par câble.".into()
+            " Ouvrez Record OS sur l’iPad pour diffuser par câble.".into()
         };
         core.audit.record(
             Severity::Info,

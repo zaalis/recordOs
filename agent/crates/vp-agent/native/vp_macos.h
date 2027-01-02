@@ -4,7 +4,7 @@
  * A deliberately small C ABI over the Apple frameworks the agent needs:
  *   - ScreenCaptureKit  : GPU-resident display capture, scaled and converted to NV12 by the system
  *   - VideoToolbox      : hardware H.264 / HEVC encoding (Apple silicon media engine, Intel Quick Sync)
- *   - Quartz Event Services : mouse, keyboard, scroll, tablet (pressure / tilt) and magnify injection
+ *   - Quartz Event Services : mouse, keyboard, scroll, tablet (pressure / tilt) injection
  *   - Security (Keychain), IOKit power assertions, AppKit cursor and application metadata
  *
  * Every Objective-C object stays on this side of the boundary. Rust only sees opaque pointers,
@@ -137,15 +137,26 @@ void vp_tablet_proximity(bool entering, bool eraser);
 void vp_tablet_point(double x, double y, int32_t phase, int32_t button, double pressure,
                      double tilt_x, double tilt_y, double rotation, uint64_t flags);
 
-/* Trackpad magnify gesture. phase: 0 begin, 1 change, 2 end. */
-void vp_magnify(int32_t phase, double magnification, double x, double y);
-
 /* ------------------------------------------------------------------------------------------ */
 /* System                                                                                     */
 /* ------------------------------------------------------------------------------------------ */
 
-/* Bundle identifier and localized name of the application owning the frontmost window. */
-bool vp_frontmost_app(char *bundle_id, size_t bundle_len, char *name, size_t name_len);
+/* Process id, bundle identifier and bundle path of the application owning the frontmost window. */
+bool vp_frontmost_app(int32_t *pid, char *bundle_id, size_t bundle_len, char *path, size_t path_len);
+/* Bundle paths of the applications that show in the Dock, one per line. */
+bool vp_running_apps(char *out, size_t len);
+/* The Finder icon of a file, as 64 x 64 straight RGBA (`len` = 16384). */
+bool vp_file_icon(const char *path, uint8_t *rgba, size_t len);
+/* A file window: 0 = save a ring as `name`, 1 = open a ring, 2 = choose an application.
+ * Returns false when the user cancels. Must not be called while the main thread waits. */
+bool vp_file_panel(int32_t kind, const char *name, char *out, size_t len);
+/* Reads the current keyboard layout again (at once on the main thread, else soon). */
+void vp_layout_refresh(void);
+/* Character printed on a key without modifiers (0 when unknown), and the reverse (-1). */
+uint16_t vp_key_char(uint16_t keycode);
+int32_t vp_keycode_for_char(uint16_t unit);
+/* Marks the calling thread as user-interactive. */
+void vp_prioritize_thread(void);
 /* "Bryan's MacBook Pro" as set in System Settings → General → About. */
 bool vp_computer_name(char *out, size_t len);
 /* "Apple M3 Pro", "Intel(R) Core(TM) i9-9980HK …". */

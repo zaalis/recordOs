@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Vision-Pro",
-  "version": "0.1.0",
+  "productName": "Record OS",
+  "version": "0.12.0",
   "identifier": "com.vision-pro.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,44 +13,52 @@
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
     },
-    "windows": [{
-      "label": "main",
-      "title": "Vision-Pro",
-      "width": 1120,
-      "height": 760,
-      "minWidth": 860,
-      "minHeight": 620,
-      "center": true,
-      "decorations": true,
-      "transparent": false,
-      "titleBarStyle": "Overlay",
-      "hiddenTitle": true,
-      "backgroundColor": "#0a0a0b"
-    }]
+    "windows": [
+      {
+        "label": "main",
+        "title": "Record OS",
+        "width": 1040,
+        "height": 780,
+        "minWidth": 720,
+        "minHeight": 620,
+        "center": true,
+        "decorations": true,
+        "transparent": false,
+        "backgroundColor": "#000000",
+        "theme": "Dark"
+      }
+    ]
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "shortDescription": "Turn an iPad into an advanced remote interface for a Mac.",
+    "category": "Productivity",
+    "copyright": "Copyright © 2026 Record OS",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
-      "icons/icon.png"
+      "icons/icon.ico"
     ],
-    "shortDescription": "Turn an iPad into an advanced remote interface for your Mac.",
-    "longDescription": "Vision-Pro streams your Mac to an iPad over a direct, encrypted local connection, with touch, trackpad, Apple Pencil pressure and creative-app shortcuts.",
-    "category": "Productivity",
-    "copyright": "Copyright © 2026 Vision-Pro",
     "macOS": {
       "minimumSystemVersion": "13.0",
-      "hardenedRuntime": true,
       "signingIdentity": "-",
-      "dmg": {
-        "windowSize": { "width": 640, "height": 400 },
-        "appPosition": { "x": 180, "y": 200 },
-        "applicationFolderPosition": { "x": 460, "y": 200 }
+      "hardenedRuntime": true
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "recordring"
+        ],
+        "name": "Roue Record OS",
+        "description": "Roue Record OS",
+        "role": "Editor"
       }
-    }
+    ]
   }
 }

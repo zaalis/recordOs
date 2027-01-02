@@ -4,14 +4,23 @@
 use super::display;
 use super::inject::InjectorHandle;
 use super::pipeline::{self, PipelineConfig};
-use crate::config::NetworkMode;
+use crate::config::{BitrateMode, CodecId, CodecSetting, NetworkMode};
+use crate::media::cable::{self, CableCommand, WINDOW};
 use crate::media::codec::{self, EncoderCapability};
 use crate::media::rtc::{self, PipelineCommand, PipelineStats, RtcContext};
-use crate::media::{MediaContext, MediaEngine, MediaHandle, MediaRequest, MediaStarted};
+use crate::media::{
+    CableRequest, CableStarted, MediaContext, MediaEngine, MediaHandle, MediaRequest, MediaStarted,
+};
 use crate::protocol::{AgentCaps, AppliedVideo, EncoderInfo};
 use parking_lot::{Mutex, RwLock};
+use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// Automatic bitrate on the cable never goes below this: the link carries far more.
+const CABLE_FLOOR_KBPS: u32 = 40_000;
+/// Maximum quality: text stays sharp even while the page scrolls.
+const CABLE_BEST_KBPS: u32 = 80_000;
 
 pub struct MacMediaEngine {
     encoders: Mutex<Option<(Instant, Vec<EncoderCapability>)>>,
@@ -19,6 +28,8 @@ pub struct MacMediaEngine {
 
 impl MacMediaEngine {
     pub fn new() -> MacMediaEngine {
+        // Read on the main thread while the application starts: typing needs it later.
+        unsafe { super::ffi::vp_layout_refresh() };
         MacMediaEngine {
             encoders: Mutex::new(None),
         }
@@ -49,9 +60,31 @@ struct MacMediaHandle {
     pipeline: crossbeam_channel::Sender<PipelineCommand>,
     capture_thread: Option<std::thread::JoinHandle<()>>,
     injector: Option<InjectorHandle>,
+    /// Present on cable sessions.
+    cable: Option<tokio::sync::mpsc::UnboundedSender<CableCommand>>,
+}
+
+impl MacMediaHandle {
+    fn command(&self, command: CableCommand) {
+        if let Some(cable) = &self.cable {
+            let _ = cable.send(command);
+        }
+    }
 }
 
 impl MediaHandle for MacMediaHandle {
+    fn input(&mut self, packet: &[u8]) {
+        self.command(CableCommand::Input(packet.to_vec()));
+    }
+
+    fn control(&mut self, message: serde_json::Value) {
+        self.command(CableCommand::Control(message));
+    }
+
+    fn ack(&mut self, frame: u32) {
+        self.command(CableCommand::Ack(frame));
+    }
+
     fn stop(&mut self) {
         let _ = self.stop.send(true);
         let _ = self.pipeline.send(PipelineCommand::Stop);
@@ -101,7 +134,7 @@ impl MediaEngine for MacMediaEngine {
     fn start(&self, request: MediaRequest, context: MediaContext) -> anyhow::Result<MediaStarted> {
         if !super::permissions::screen_recording_allowed() {
             anyhow::bail!(
-                "Screen Recording permission is required. Allow Vision-Pro in System Settings → Privacy & Security → Screen & System Audio Recording."
+                "Screen Recording permission is required. Allow Record OS in System Settings → Privacy & Security → Screen & System Audio Recording."
             );
         }
         let settings = context.settings.clone();
@@ -135,7 +168,12 @@ impl MediaEngine for MacMediaEngine {
             .or_else(|| outputs.iter().find(|o| o.primary))
             .or(outputs.first())
             .ok_or_else(|| anyhow::anyhow!("no display is available for capture"))?;
-        let size = codec::resolve_size(&video, (output.width(), output.height()), &offer.display);
+        let pictureless = offer.pictureless || !settings.display.send_video;
+        let size = if pictureless {
+            (output.width(), output.height())
+        } else {
+            codec::resolve_size(&video, (output.width(), output.height()), &offer.display)
+        };
         let fps = codec::resolve_fps(&video, output.refresh_hz, offer.display.refresh_hz);
         let kbps = codec::resolve_bitrate(&video, size, fps, choice.codec);
 
@@ -185,6 +223,9 @@ impl MediaEngine for MacMediaEngine {
                 display_id: Some(output.id.clone()),
                 prevent_sleep: settings.display.prevent_sleep,
                 initial_bitrate_kbps,
+                floor_kbps: 0,
+                outstanding: None,
+                pictureless,
             },
             video_tx,
             events_tx,
@@ -216,9 +257,13 @@ impl MediaEngine for MacMediaEngine {
             width: size.0,
             height: size.1,
             fps,
-            target_kbps: kbps,
+            target_kbps: if pictureless { 0 } else { kbps },
             fallback_reason: choice.fallback_reason,
+            pictureless,
         };
+        if pictureless {
+            context.info.write().video = Some(applied.clone());
+        }
         tracing::info!(device = %request.device_name, codec = choice.codec.as_str(), encoder = %applied.encoder, "streaming session starting");
         Ok(MediaStarted {
             answer_sdp,
@@ -228,7 +273,138 @@ impl MediaEngine for MacMediaEngine {
                 pipeline: commands_tx,
                 capture_thread: Some(capture_thread),
                 injector: Some(injector),
+                cable: None,
             }),
+        })
+    }
+
+    fn start_cable(
+        &self,
+        request: CableRequest,
+        context: MediaContext,
+    ) -> anyhow::Result<CableStarted> {
+        if !request.pictureless && !super::permissions::screen_recording_allowed() {
+            anyhow::bail!(
+                "Screen Recording permission is required. Allow Record OS in System Settings → Privacy & Security → Screen & System Audio Recording."
+            );
+        }
+        let settings = context.settings.clone();
+        let video = if settings.streaming.allow_client_overrides {
+            request.video
+        } else {
+            settings.streaming.video
+        };
+        // H.264 on the cable: every iPad decodes it in hardware and it adds the least delay.
+        let encoders = self.encoders();
+        let choice = codec::choose_codec(
+            CodecSetting::H264,
+            video.profile,
+            &[CodecId::H264],
+            &[],
+            &encoders,
+            settings.streaming.encoder,
+        )
+        .ok_or_else(|| anyhow::anyhow!("no H.264 encoder is available on this Mac"))?;
+
+        let outputs = display::outputs();
+        let output = settings
+            .display
+            .display_id
+            .as_ref()
+            .and_then(|id| outputs.iter().find(|o| &o.id == id))
+            .or_else(|| outputs.iter().find(|o| o.primary))
+            .or(outputs.first())
+            .ok_or_else(|| anyhow::anyhow!("no display is available for capture"))?;
+        let pictureless = request.pictureless || !settings.display.send_video;
+        let size = if pictureless {
+            (output.width(), output.height())
+        } else {
+            codec::resolve_size(&video, (output.width(), output.height()), &request.display)
+        };
+        let fps = codec::resolve_fps(&video, output.refresh_hz, request.display.refresh_hz);
+        let mut kbps = codec::resolve_bitrate(&video, size, fps, choice.codec);
+        let floor_kbps = match video.profile {
+            crate::config::LatencyProfile::MaxQuality => CABLE_BEST_KBPS,
+            _ => CABLE_FLOOR_KBPS,
+        };
+        if video.bitrate == BitrateMode::Auto {
+            kbps = kbps.max(floor_kbps);
+        }
+
+        let display_rect = Arc::new(RwLock::new(output.bounds));
+        let injector = InjectorHandle::spawn(display_rect.clone(), rtc::input_policy(&settings));
+        let (video_tx, video_rx) = tokio::sync::mpsc::channel(WINDOW as usize + 1);
+        let (events_tx, events_rx) = tokio::sync::mpsc::channel(64);
+        let (commands_tx, commands_rx) = crossbeam_channel::unbounded();
+        let stats = Arc::new(Mutex::new(PipelineStats::default()));
+        let outstanding = Arc::new(AtomicU32::new(0));
+        let capture_thread = pipeline::spawn(
+            PipelineConfig {
+                codec: choice.codec,
+                hardware: choice.encoder.hardware,
+                fallback_reason: None,
+                video,
+                client: request.display,
+                display_id: Some(output.id.clone()),
+                prevent_sleep: settings.display.prevent_sleep,
+                initial_bitrate_kbps: u32::MAX,
+                floor_kbps,
+                outstanding: Some(outstanding.clone()),
+                pictureless,
+            },
+            video_tx,
+            events_tx,
+            commands_rx,
+            display_rect,
+            stats.clone(),
+        );
+
+        let applied = AppliedVideo {
+            codec: choice.codec,
+            encoder: choice.encoder.name.clone(),
+            hardware: choice.encoder.hardware,
+            width: size.0,
+            height: size.1,
+            fps,
+            target_kbps: if pictureless { 0 } else { kbps },
+            fallback_reason: None,
+            pictureless,
+        };
+        context.info.write().video = Some(applied.clone());
+
+        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+        let (cable_tx, cable_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (out_tx, out_rx) = tokio::sync::mpsc::channel(WINDOW as usize + 4);
+        let cable_context = RtcContext {
+            codec: choice.codec,
+            video: video_rx,
+            events: events_rx,
+            pipeline: commands_tx.clone(),
+            injector: injector.sender.clone(),
+            control_allowed: context.control_allowed.clone(),
+            info: context.info.clone(),
+            on_change: context.on_change.clone(),
+            stop: stop_rx,
+            stats,
+            settings,
+        };
+        tokio::runtime::Handle::current().spawn(cable::run(
+            cable_context,
+            cable_rx,
+            out_tx,
+            outstanding,
+        ));
+        tracing::info!(device = %request.device_name, encoder = %applied.encoder, "cable streaming session starting");
+        Ok(CableStarted {
+            applied,
+            handle: Box::new(MacMediaHandle {
+                stop: stop_tx,
+                pipeline: commands_tx,
+                capture_thread: Some(capture_thread),
+                injector: Some(injector),
+                cable: Some(cable_tx),
+            }),
+            outbound: out_rx,
         })
     }
 }

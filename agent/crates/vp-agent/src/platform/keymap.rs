@@ -212,6 +212,37 @@ pub fn translate(vk: u16) -> Option<MacKey> {
     }
 }
 
+/// Blender and Maya expect the real Control key on a Mac too. Everywhere else, a Windows Ctrl
+/// shortcut of the iPad (Ctrl+S, Ctrl+Z, Ctrl+click) is a ⌘ shortcut.
+pub fn keeps_control(exe: &str) -> bool {
+    matches!(exe, "blender.exe" | "maya.exe")
+}
+
+/// Ctrl (0x11) and the Windows key (0x5B) trade places unless the application keeps Control.
+pub fn swapped(vk: u16, keeps: bool) -> u16 {
+    match vk {
+        0x11 if !keeps => 0x5b,
+        0x5b if !keeps => 0x11,
+        other => other,
+    }
+}
+
+/// Adjusts a key pressed while the iPad's Ctrl is held: Blender and Maya still take ⌘ for undo,
+/// save, open and new; elsewhere Ctrl+Y (redo) is ⇧⌘Z.
+pub fn shortcut(vk: u16, ctrl_held: bool, keeps: bool, flags: u64) -> (u16, u64) {
+    if !ctrl_held {
+        return (vk, flags);
+    }
+    match vk {
+        0x5a | 0x53 | 0x4f | 0x4e if keeps => (
+            vk,
+            flags & !modifier_mask(FLAG_CONTROL) | modifier_mask(FLAG_COMMAND),
+        ),
+        0x59 if !keeps => (0x5a, flags | modifier_mask(FLAG_SHIFT)),
+        _ => (vk, flags),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +265,21 @@ mod tests {
             })
         );
         assert_eq!(modifier_mask(FLAG_COMMAND), FLAG_COMMAND | 0x08);
+    }
+
+    #[test]
+    fn windows_shortcuts_become_mac_shortcuts() {
+        assert_eq!(swapped(0x11, false), 0x5b);
+        assert_eq!(swapped(0x11, true), 0x11);
+        let control = modifier_mask(FLAG_CONTROL);
+        let command = modifier_mask(FLAG_COMMAND);
+        assert_eq!(shortcut(0x5a, true, true, control), (0x5a, command));
+        assert_eq!(shortcut(0x52, true, true, control), (0x52, control));
+        assert_eq!(
+            shortcut(0x59, true, false, command),
+            (0x5a, command | modifier_mask(FLAG_SHIFT))
+        );
+        assert_eq!(shortcut(0x59, false, false, 0), (0x59, 0));
     }
 
     #[test]

@@ -93,7 +93,7 @@ export interface ConnectTarget {
   fingerprint?: string;
   /** Explicit endpoint (the Internet relay). */
   url?: string;
-  /** USB cable endpoints of the Mac, tried first when reachable. */
+  /** USB cable endpoints of the PC, tried first when reachable. */
   usbUrls?: string[];
   mode: 'pair' | 'auth';
   proof?: { kind: 'qr' | 'code'; secret: string };
@@ -101,7 +101,7 @@ export interface ConnectTarget {
 
 /** Time allowed for a cable endpoint to answer before the local network is used. */
 const CABLE_PROBE_MS = 1500;
-/** A cable endpoint that did not answer is not retried for this long (unless the Mac announces it). */
+/** A cable endpoint that did not answer is not retried for this long (unless the PC announces it). */
 const CABLE_RETRY_MS = 15_000;
 
 const EMPTY_STATS: LiveStats = {
@@ -126,26 +126,26 @@ const EMPTY_STATS: LiveStats = {
 };
 
 const ERROR_TEXT: Record<string, string> = {
-  denied: 'La connexion a été refusée sur le Mac.',
+  denied: 'La connexion a été refusée sur le PC.',
   expired: 'La demande a expiré. Réessayez.',
-  revoked: 'Cet iPad a été supprimé du Mac. Scannez un nouveau code QR pour l’associer à nouveau.',
-  unknown_device: 'Cet iPad n’est plus enregistré sur ce Mac. Scannez un nouveau code QR pour l’associer à nouveau.',
+  revoked: 'Cet iPad a été supprimé du PC. Scannez un nouveau code QR pour l’associer à nouveau.',
+  unknown_device: 'Cet iPad n’est plus enregistré sur ce PC. Scannez un nouveau code QR pour l’associer à nouveau.',
   locked_out: 'Trop de tentatives. Patientez avant de réessayer.',
   rate_limited: 'Trop de tentatives. Patientez un instant.',
-  pairing_disabled: 'L’association depuis les appareils proches est désactivée sur le Mac. Utilisez le code affiché sur le Mac.',
-  pairing_busy: 'Un autre appareil attend déjà une autorisation sur le Mac.',
-  agent_mismatch: 'L’identité du Mac ne correspond pas. La connexion a été arrêtée pour votre sécurité.',
+  pairing_disabled: 'L’association depuis les appareils proches est désactivée sur le PC. Utilisez le code affiché sur le PC.',
+  pairing_busy: 'Un autre appareil attend déjà une autorisation sur le PC.',
+  agent_mismatch: 'L’identité du PC ne correspond pas. La connexion a été arrêtée pour votre sécurité.',
   bad_signature: 'Le contrôle de sécurité a échoué. La connexion a été arrêtée.',
   commit_mismatch: 'Le contrôle de sécurité a échoué. La connexion a été arrêtée.',
-  version: 'Mettez à jour Vision-Pro sur le Mac ou l’iPad.',
-  not_local: 'Ce Mac accepte uniquement les appareils du même réseau.',
+  version: 'Mettez à jour Record OS sur le PC ou l’iPad.',
+  not_local: 'Ce PC accepte uniquement les appareils du même réseau.',
   protocol: 'La connexion a été interrompue.',
-  unreachable: 'Le Mac ne répond pas. Vérifiez que Vision-Pro est ouvert sur le Mac (ou que le câble USB et le Partage de connexion sont actifs), puis réessayez.',
-  offline: 'Ce Mac n’est pas joignable par Internet. Vérifiez que Vision-Pro est ouvert et que l’accès à distance est activé sur le Mac.',
+  unreachable: 'Le PC ne répond pas. Vérifiez que Record OS est ouvert sur le PC (ou que le câble USB et le Partage de connexion sont actifs), puis réessayez.',
+  offline: 'Ce PC n’est pas joignable par Internet. Vérifiez que Record OS est ouvert et que l’accès à distance est activé sur le PC.',
 };
 
 export function describeError(code: string): string {
-  return ERROR_TEXT[code] ?? 'Le Mac est inaccessible.';
+  return ERROR_TEXT[code] ?? 'Le PC est inaccessible.';
 }
 
 type Listener = () => void;
@@ -168,15 +168,11 @@ export class Connection {
   private pingId = 0;
   private pings = new Map<number, number>();
   private lastBytes: { bytes: number; at: number } | null = null;
-  private lastFrames: { decoded: number; decodeTime: number; jbDelay: number; jbCount: number; at: number } | null = null;
+  private lastFrames: { decoded: number; decodeTime: number; jbDelay: number; jbCount: number } | null = null;
   private lowDecodeSamples = 0;
   private performanceRecoveryApplied = false;
   private closedByUser = false;
   private reconnectTimer?: number;
-  private peerTimer?: number;
-  private lastFrameProgressAt = 0;
-  private keyframeRecoveryRequested = false;
-  private suspendedForPagehide = false;
   // A connect request can outlive the screen which started it while Safari is
   // detecting codecs. Keep late async work from resurrecting a cancelled or
   // superseded session.
@@ -195,8 +191,8 @@ export class Connection {
   onCursorShape?: (shape: CursorShapeInfo) => void;
   onPaired?: (info: { agentId: string; name: string; fingerprint: string; relayUrl?: string; usbUrls: string[] }) => void;
   /**
-   * Current cable endpoints of a Mac. Given the endpoints already known, returns the ones to try
-   * (the app asks the Mac when it can reach it, and otherwise falls back to what it learned).
+   * Current cable endpoints of a PC. Given the endpoints already known, returns the ones to try
+   * (the app asks the PC when it can reach it, and otherwise falls back to what it learned).
    */
   cablePaths?: (agentId: string, known: string[]) => Promise<string[]>;
   onAccessRemoved?: (agentId: string) => void;
@@ -249,7 +245,6 @@ export class Connection {
     this.video = video;
     this.lowDecodeSamples = 0;
     this.performanceRecoveryApplied = false;
-    this.suspendedForPagehide = false;
     this.update({ ...this.initial(), phase: 'connecting' });
     [this.codecs, this.refreshHz] = await Promise.all([detectCodecs(), measureRefreshRate()]);
     if (this.closedByUser || connectEpoch !== this.connectEpoch) return;
@@ -322,8 +317,6 @@ export class Connection {
         case 'error':
           // Only a path problem falls back; an authorization answer (revoked, locked out…) is shown.
           if (this.snapshot.switching && (event.code === 'unreachable' || event.code === 'protocol')) this.abortCableMove(url);
-          // A known Mac that is briefly unreachable or rate limiting is retried, not abandoned.
-          else if (target.mode === 'auth' && (event.code === 'unreachable' || event.code === 'rate_limited')) this.scheduleReconnect(event.retryAfterMs);
           else this.fail(event.code);
           break;
         case 'closed':
@@ -343,7 +336,7 @@ export class Connection {
   }
 
   /**
-   * The Mac reports cable endpoints while this session runs over Wi-Fi. If this iPad can reach one,
+   * The PC reports cable endpoints while this session runs over Wi-Fi. If this iPad can reach one,
    * it is the tablet on the cable: move the whole session (signaling, video, input) onto it.
    */
   private async moveToCable(urls: string[], announced: boolean): Promise<void> {
@@ -386,7 +379,7 @@ export class Connection {
     const hello = this.signaling?.hello;
     const agentPub = this.signaling?.agentPublicKey;
     if (hello && agentPub) {
-      // Pin the Mac key on every successful session (first pairing is trust-on-approval + SAS).
+      // Pin the PC key on every successful session (first pairing is trust-on-approval + SAS).
       const relayUrl = typeof session.relay?.url === 'string' ? session.relay.url : undefined;
       const usbUrls = cableSignalingUrls(session.usb?.urls);
       void fingerprintOf(agentPub).then((fingerprint) => this.onPaired?.({ agentId: hello.agentId, name: hello.agentName, fingerprint, usbUrls, ...(relayUrl ? { relayUrl } : {}) }));
@@ -415,7 +408,7 @@ export class Connection {
   private async startPeer(): Promise<void> {
     this.closePeer();
     const peerEpoch = this.peerEpoch;
-    // Relayed sessions receive short-lived TURN credentials from the Mac inside the encrypted
+    // Relayed sessions receive short-lived TURN credentials from the PC inside the encrypted
     // channel; every packet then goes through the relay. Local sessions use host candidates only.
     const ice = this.snapshot.session?.ice;
     const pc = new RTCPeerConnection({
@@ -425,7 +418,6 @@ export class Connection {
       rtcpMuxPolicy: 'require',
     });
     this.pc = pc;
-    let trackReceived = false;
     const transceiver = pc.addTransceiver('video', { direction: 'recvonly' });
     this.applyCodecPreferences(transceiver);
 
@@ -446,12 +438,6 @@ export class Connection {
     };
 
     pc.ontrack = (event) => {
-      if (!this.isCurrentPeer(pc, peerEpoch)) return;
-      trackReceived = true;
-      if (pc.connectionState === 'connected') {
-        window.clearTimeout(this.peerTimer);
-        this.peerTimer = undefined;
-      }
       const receiver = event.receiver as RTCRtpReceiver & { jitterBufferTarget?: number; playoutDelayHint?: number };
       try {
         if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
@@ -460,28 +446,17 @@ export class Connection {
         /* not supported */
       }
       const stream = event.streams[0] ?? new MediaStream([event.track]);
-      event.track.onended = () => {
-        if (this.isCurrentPeer(pc, peerEpoch)) this.scheduleReconnect(0);
-      };
       this.update({ stream });
     };
     pc.onconnectionstatechange = () => {
-      if (!this.isCurrentPeer(pc, peerEpoch)) return;
       const state = pc.connectionState;
       this.update({ stats: { ...this.snapshot.stats, connectionState: state } });
-      if (state === 'connected') {
-        if (trackReceived) {
-          window.clearTimeout(this.peerTimer);
-          this.peerTimer = undefined;
-        }
-        if (this.snapshot.phase !== 'streaming') {
-          this.update({ phase: 'streaming', switching: false, reconnectAttempt: 0, connectedAt: this.snapshot.connectedAt ?? Date.now() });
-        }
+      if (state === 'connected' && this.snapshot.phase !== 'streaming') {
+        this.update({ phase: 'streaming', switching: false, connectedAt: this.snapshot.connectedAt ?? Date.now() });
       }
-      if (state === 'failed') this.scheduleReconnect(0);
+      if (state === 'failed') this.scheduleReconnect();
     };
     pc.oniceconnectionstatechange = () => {
-      if (!this.isCurrentPeer(pc, peerEpoch)) return;
       const state = pc.iceConnectionState;
       this.update({ stats: { ...this.snapshot.stats, iceState: state } });
       window.clearTimeout(this.iceWatchdog);
@@ -494,13 +469,6 @@ export class Connection {
         }, grace);
       }
     };
-
-    // Media must actually flow: a peer that never delivers a track is replaced.
-    this.peerTimer = window.setTimeout(() => {
-      if (!this.isCurrentPeer(pc, peerEpoch) || (pc.connectionState === 'connected' && trackReceived)) return;
-      if (this.target?.mode === 'auth') this.scheduleReconnect();
-      else this.failMessage('La diffusion sécurisée n’a pas démarré. Réessayez la connexion.');
-    }, 22_000);
 
     try {
       const offer = await pc.createOffer();
@@ -531,8 +499,7 @@ export class Connection {
       } as unknown as { t: string });
     } catch {
       if (this.isCurrentPeer(pc, peerEpoch) && !this.closedByUser) {
-        if (this.target?.mode === 'auth') this.scheduleReconnect();
-        else this.failMessage('La diffusion sécurisée n’a pas pu démarrer. Réessayez la connexion.');
+        this.failMessage('La diffusion sécurisée n’a pas pu démarrer. Réessayez la connexion.');
       }
     }
   }
@@ -563,16 +530,15 @@ export class Connection {
   private async onSignalMessage(message: { t: string } & Record<string, unknown>): Promise<void> {
     switch (message.t) {
       case 'rtc.answer': {
-        const pc = this.pc;
-        if (!pc) return;
+        if (!this.pc) return;
         window.clearTimeout(this.answerTimer);
         try {
-          await pc.setRemoteDescription({ type: 'answer', sdp: String(message.sdp) });
+          await this.pc.setRemoteDescription({ type: 'answer', sdp: String(message.sdp) });
         } catch {
-          if (pc === this.pc) this.failMessage('La réponse vidéo du Mac est invalide. Réessayez la connexion.');
+          this.failMessage('La réponse vidéo du PC est invalide. Réessayez la connexion.');
           return;
         }
-        if (pc === this.pc) this.update({ video: message.video as AppliedVideo });
+        this.update({ video: message.video as AppliedVideo });
         return;
       }
       case 'rtc.error':
@@ -599,7 +565,7 @@ export class Connection {
             this.onAccessRemoved?.(this.target.agentId);
           }
           this.teardown();
-          this.update({ phase: reason === 'user' ? 'ended' : 'failed', error: reason === 'revoked' ? describeError('revoked') : reason === 'user' ? null : 'La session s’est arrêtée sur le Mac.' });
+          this.update({ phase: reason === 'user' ? 'ended' : 'failed', error: reason === 'revoked' ? describeError('revoked') : reason === 'user' ? null : 'La session s’est arrêtée sur le PC.' });
         }
         return;
       }
@@ -676,12 +642,11 @@ export class Connection {
   private clearTimers(): void {
     for (const timer of this.timers) window.clearInterval(timer);
     this.timers = [];
-    this.pings.clear();
   }
 
   private async collectStats(): Promise<void> {
     const pc = this.pc;
-    if (!pc || document.hidden) return;
+    if (!pc) return;
     let report: RTCStatsReport;
     try {
       report = await pc.getStats();
@@ -693,8 +658,6 @@ export class Connection {
     const stats: LiveStats = { ...this.snapshot.stats };
     let codecId: string | undefined;
     const now = performance.now();
-    let decodedProgress = false;
-    let decodedCounterAvailable = false;
     report.forEach((entry: Record<string, unknown> & { type: string }) => {
       if (entry.type === 'inbound-rtp' && entry.kind === 'video') {
         stats.fps = numberOr(entry.framesPerSecond, stats.fps);
@@ -710,23 +673,20 @@ export class Connection {
           if (seconds > 0) stats.bitrateKbps = ((bytes - this.lastBytes.bytes) * 8) / 1000 / seconds;
         }
         this.lastBytes = { bytes, at: now };
-        decodedCounterAvailable = typeof entry.framesDecoded === 'number';
         const decoded = Number(entry.framesDecoded ?? 0);
         const decodeTime = Number(entry.totalDecodeTime ?? 0);
         const jbDelay = Number(entry.jitterBufferDelay ?? 0);
         const jbCount = Number(entry.jitterBufferEmittedCount ?? 0);
         if (this.lastFrames) {
           const frames = decoded - this.lastFrames.decoded;
-          decodedProgress = frames > 0;
-          const seconds = (now - this.lastFrames.at) / 1000;
-          if (seconds > 0) stats.decodedFps = Math.max(0, frames) / seconds;
           if (frames > 0) {
+            stats.decodedFps = frames;
             stats.decodeMs = ((decodeTime - this.lastFrames.decodeTime) / frames) * 1000;
           }
           const emitted = jbCount - this.lastFrames.jbCount;
           if (emitted > 0) stats.jitterBufferMs = ((jbDelay - this.lastFrames.jbDelay) / emitted) * 1000;
         }
-        this.lastFrames = { decoded, decodeTime, jbDelay, jbCount, at: now };
+        this.lastFrames = { decoded, decodeTime, jbDelay, jbCount };
         codecId = entry.codecId as string | undefined;
       }
       if (entry.type === 'candidate-pair' && (entry.nominated || entry.selected) && entry.state === 'succeeded') {
@@ -746,32 +706,12 @@ export class Connection {
       stats.videoLatencyMs = agent.captureMs + agent.encodeMs + halfRtt + (stats.jitterBufferMs ?? 0) + (stats.decodeMs ?? 0) + frame / 2;
     }
     this.maybeRecoverPerformance(stats);
-    if (decodedCounterAvailable) this.maybeRecoverFrozenVideo(stats, decodedProgress);
     this.update({ stats });
-  }
-
-  private maybeRecoverFrozenVideo(stats: LiveStats, decodedProgress: boolean): void {
-    if (this.snapshot.phase !== 'streaming') return;
-    if (decodedProgress) {
-      this.lastFrameProgressAt = Date.now();
-      this.keyframeRecoveryRequested = false;
-      return;
-    }
-    // Idle desktops still send refresh frames. Require evidence that the Mac
-    // is sending before treating a static picture as a stalled receiver.
-    if ((stats.agent?.sentFps ?? 0) < 1 || !this.lastFrames) return;
-    this.lastFrameProgressAt ||= Date.now();
-    const stalledMs = Date.now() - this.lastFrameProgressAt;
-    if (stalledMs > 6_000 && !this.keyframeRecoveryRequested) {
-      this.keyframeRecoveryRequested = true;
-      this.requestKeyframe();
-    }
-    if (stalledMs > 14_000) this.scheduleReconnect(0);
   }
 
   /**
    * A legacy 4K/200 Mb/s profile can overload a browser decoder even on a
-   * strong LAN. Only intervene when the Mac is demonstrably capturing and
+   * strong LAN. Only intervene when the PC is demonstrably capturing and
    * encoding at speed while the browser decodes fewer than 15 frames/s for
    * three consecutive samples. Static desktops therefore never trigger a
    * quality downgrade merely because they are idle.
@@ -803,30 +743,18 @@ export class Connection {
   }
 
   sendControl(message: ControlToAgent): void {
-    try {
-      if (this.control?.readyState === 'open') this.control.send(JSON.stringify(message));
-    } catch {
-      // The channel can close between readyState and send during a tab switch.
-    }
+    if (this.control?.readyState === 'open') this.control.send(JSON.stringify(message));
   }
 
   /** Reliable, ordered input (clicks, keys, pen strokes). */
   sendInput(buffer: ArrayBuffer): void {
-    try {
-      if (this.input?.readyState === 'open' && this.snapshot.controlAllowed) this.input.send(buffer);
-    } catch {
-      // Input is discarded while a failed transport is being replaced.
-    }
+    if (this.input?.readyState === 'open' && this.snapshot.controlAllowed) this.input.send(buffer);
   }
 
   /** Latest-wins input (hover moves). Dropped under congestion rather than delayed. */
   sendRealtime(buffer: ArrayBuffer): void {
     const channel = this.realtime;
-    try {
-      if (channel?.readyState === 'open' && this.snapshot.controlAllowed && channel.bufferedAmount < 16_000) channel.send(buffer);
-    } catch {
-      // Movement is latest-wins; a closing channel must not queue stale input.
-    }
+    if (channel?.readyState === 'open' && this.snapshot.controlAllowed && channel.bufferedAmount < 16_000) channel.send(buffer);
   }
 
   updateVideo(video: VideoSettings): void {
@@ -855,7 +783,7 @@ export class Connection {
   private onSignalClosed(): void {
     if (this.closedByUser) return;
     if (this.snapshot.phase === 'failed' || this.snapshot.phase === 'ended') return;
-    if (this.target?.mode === 'auth' || this.snapshot.phase === 'streaming' || this.snapshot.phase === 'negotiating' || this.snapshot.phase === 'reconnecting') {
+    if (this.snapshot.phase === 'streaming' || this.snapshot.phase === 'negotiating' || this.snapshot.phase === 'reconnecting') {
       this.scheduleReconnect();
     } else {
       this.fail('protocol');
@@ -890,7 +818,7 @@ export class Connection {
     const connectEpoch = this.connectEpoch;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = undefined;
-      if (!this.closedByUser && connectEpoch === this.connectEpoch && this.snapshot.phase === 'reconnecting' && !this.signaling) void this.openSignaling();
+      if (!this.closedByUser && connectEpoch === this.connectEpoch && this.snapshot.phase === 'reconnecting') void this.openSignaling();
     }, delay ?? Math.min(8000, 400 * 2 ** (attempt - 1)));
   }
 
@@ -912,8 +840,6 @@ export class Connection {
     this.clearTimers();
     window.clearTimeout(this.iceWatchdog);
     window.clearTimeout(this.answerTimer);
-    window.clearTimeout(this.peerTimer);
-    this.peerTimer = undefined;
     for (const channel of [this.control, this.input, this.realtime]) {
       if (channel) {
         channel.onmessage = null;
@@ -935,8 +861,6 @@ export class Connection {
     }
     this.lastBytes = null;
     this.lastFrames = null;
-    this.lastFrameProgressAt = 0;
-    this.keyframeRecoveryRequested = false;
   }
 
   private teardown(clearStream = true): void {
@@ -950,47 +874,9 @@ export class Connection {
     if (clearStream) this.update({ stream: null });
   }
 
-  /** Release live sockets when Safari caches or closes this page. */
-  suspendForPagehide(): void {
-    if (!this.target || this.closedByUser || this.snapshot.phase === 'idle' || this.snapshot.phase === 'failed') return;
-    this.suspendedForPagehide = true;
-    this.connectEpoch += 1;
-    this.teardown();
-    if (this.target.mode === 'auth') {
-      this.update({ phase: 'reconnecting', session: null, video: null, connectedAt: null, stats: EMPTY_STATS, switching: false });
-    }
-  }
-
-  resumeVisible(): void {
-    if (this.closedByUser || !this.target) return;
-    // Re-entering a cached page resumes JS timers but not necessarily its
-    // WebSocket or ICE transport. Start a fresh authenticated session.
-    if (this.suspendedForPagehide) {
-      this.suspendedForPagehide = false;
-      if (this.target.mode === 'auth') this.scheduleReconnect(0);
-      else this.failMessage('La demande d’association a été interrompue. Réessayez.');
-      return;
-    }
-    this.lastFrames = null;
-    this.lastBytes = null;
-    this.lastFrameProgressAt = Date.now();
-    if (this.snapshot.phase === 'reconnecting') {
-      if (!this.signaling) {
-        window.clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = undefined;
-        void this.openSignaling();
-      }
-    } else if (this.snapshot.phase === 'streaming') {
-      if (!this.pc || this.pc.connectionState === 'failed' || this.pc.connectionState === 'closed' || this.pc.connectionState === 'disconnected') {
-        this.scheduleReconnect(0);
-      } else this.requestKeyframe();
-    }
-  }
-
   disconnect(): void {
     this.connectEpoch += 1;
     this.closedByUser = true;
-    this.suspendedForPagehide = false;
     this.teardown();
     this.update({ phase: 'ended', session: null, stats: EMPTY_STATS, connectedAt: null, link: null, switching: false });
   }
@@ -998,7 +884,6 @@ export class Connection {
   reset(): void {
     this.connectEpoch += 1;
     this.closedByUser = true;
-    this.suspendedForPagehide = false;
     this.teardown();
     this.update(this.initial());
   }

@@ -10,7 +10,7 @@
 
 use crate::agent::Core;
 use crate::security::{Severity, Verdict};
-use crate::signaling::{self, Route, SignalTransport};
+use crate::signaling::{self, Route, SignalTransport, Wire};
 use crate::util::{b64u, from_b64u, now_ms};
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::{Mutex, RwLock};
@@ -406,7 +406,7 @@ fn describe_connect_error(error: &anyhow::Error) -> String {
     } else if text.contains("délai") {
         "Le relais ne répond pas.".into()
     } else if text.contains("404") || text.contains("HTTP error") {
-        "Cette adresse n’est pas un relais Vision-Pro.".into()
+        "Cette adresse n’est pas un relais Record OS.".into()
     } else {
         "Impossible de joindre le relais.".into()
     }
@@ -494,7 +494,7 @@ async fn session(
         .as_str()
         .and_then(|n| from_b64u(n, Some(32)))
         .filter(|_| challenge["t"] == "challenge")
-        .ok_or_else(|| "Cette adresse n’est pas un relais Vision-Pro compatible.".to_string())?;
+        .ok_or_else(|| "Cette adresse n’est pas un relais Record OS compatible.".to_string())?;
     let identity = core.identity.read().clone();
     let mut register = json!({
         "t": "register",
@@ -716,14 +716,14 @@ impl SignalTransport for TungsteniteTransport {
         Ok(())
     }
 
-    async fn recv_text(&mut self) -> Option<anyhow::Result<String>> {
+    async fn recv(&mut self) -> Option<anyhow::Result<Wire>> {
         loop {
             match self.0.next().await? {
                 Ok(Message::Text(text)) => {
                     if text.len() > 96 * 1024 {
                         return Some(Err(anyhow::anyhow!("oversized signaling message")));
                     }
-                    return Some(Ok(text.to_string()));
+                    return Some(Ok(Wire::Text(text.to_string())));
                 }
                 Ok(Message::Binary(_)) => {
                     return Some(Err(anyhow::anyhow!("binary signaling not allowed")))

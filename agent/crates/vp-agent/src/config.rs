@@ -1,4 +1,4 @@
-//! Persistent agent settings (~/Library/Application Support/Vision-Pro/settings.json).
+//! Persistent agent settings (%APPDATA%\Vision-Pro\settings.json).
 //! Every field has a secure default; unknown fields are ignored and missing ones take defaults.
 
 use crate::paths;
@@ -151,7 +151,7 @@ impl Default for VideoSettings {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum EncoderPreference {
-    /// Hardware first (VideoToolbox: Apple silicon media engine or Intel Quick Sync), software fallback.
+    /// Hardware first (NVENC, Quick Sync, AMF via Media Foundation), software fallback.
     Auto,
     HardwareOnly,
     Software,
@@ -160,8 +160,8 @@ pub enum EncoderPreference {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum PenMode {
-    /// Native macOS tablet pen with pressure, tilt and rotation (Photoshop, Blender, Krita…).
-    Tablet,
+    /// Native Windows Ink pen with pressure and tilt.
+    WindowsInk,
     /// Pencil behaves like a mouse.
     Mouse,
 }
@@ -172,7 +172,7 @@ pub struct NetworkSettings {
     pub mode: NetworkMode,
     pub https_port: u16,
     pub advertise_mdns: bool,
-    /// Allow "Nearby computers → Connect" pairing requests without a code (confirmation on the Mac is still required).
+    /// Allow "Nearby computers → Connect" pairing requests without a code (PC confirmation is still required).
     pub allow_nearby_pairing: bool,
     /// Vision-Pro relay used in Remote Access mode, normalized to `wss://host[:port]`.
     pub relay_url: Option<String>,
@@ -202,7 +202,7 @@ impl Default for NetworkSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SecuritySettings {
-    /// Every connection (not only pairing) must be confirmed on the Mac.
+    /// Every connection (not only pairing) must be confirmed on the PC.
     pub confirm_every_connection: bool,
     /// Sessions end after this long and silently re-authenticate.
     pub session_max_minutes: u32,
@@ -226,7 +226,7 @@ impl Default for SecuritySettings {
             lockout_minutes: 15,
             pairing_timeout_seconds: 120,
             notify_on_connect: true,
-            // ⌘ ⌥ ⇧ ⌫ — registered as a global hotkey by the desktop app.
+            // ⌘ ⌥ ⇧ ⌫, registered as a global hotkey by the desktop app.
             emergency_shortcut: "Super+Alt+Shift+Backspace".into(),
         }
     }
@@ -269,7 +269,7 @@ impl Default for InputSettings {
             allow_mouse: true,
             allow_pen: true,
             allow_touch: true,
-            pen_mode: PenMode::Tablet,
+            pen_mode: PenMode::WindowsInk,
             detect_active_app: true,
         }
     }
@@ -281,6 +281,8 @@ pub struct DisplaySettings {
     /// Display streamed by default; `None` = primary display.
     pub display_id: Option<String>,
     pub prevent_sleep: bool,
+    /// Off: the tablet is a pure drawing tablet, no picture of this PC is sent to it.
+    pub send_video: bool,
 }
 
 impl Default for DisplaySettings {
@@ -288,6 +290,7 @@ impl Default for DisplaySettings {
         Self {
             display_id: None,
             prevent_sleep: true,
+            send_video: true,
         }
     }
 }
@@ -341,7 +344,6 @@ impl Default for Settings {
     }
 }
 
-/// The name chosen in System Settings → General → About ("Bryan's MacBook Pro").
 pub fn default_computer_name() -> String {
     if let Some(name) = crate::platform::system::computer_name() {
         return name;
@@ -356,10 +358,7 @@ pub fn default_computer_name() -> String {
                 .unwrap_or_default();
             format!("{}{}'s Mac", first, chars.as_str())
         }
-        None => gethostname::gethostname()
-            .to_string_lossy()
-            .trim_end_matches(".local")
-            .to_string(),
+        None => gethostname::gethostname().to_string_lossy().to_string(),
     }
 }
 

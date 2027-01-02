@@ -3,19 +3,24 @@
 //! Security model, protocol and architecture are documented in `docs/` at the repository root.
 
 pub mod agent;
+pub mod bridge;
+pub mod cable;
 pub mod config;
 pub mod crypto;
 pub mod discovery;
 pub mod events;
 pub mod identity;
 pub mod input;
+pub mod look;
 pub mod media;
 pub mod net;
 pub mod pairing;
 pub mod paths;
 pub mod platform;
+pub mod profiles;
 pub mod protocol;
 pub mod relay;
+pub mod ring;
 pub mod security;
 pub mod server;
 pub mod session;

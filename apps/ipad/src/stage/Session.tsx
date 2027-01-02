@@ -4,10 +4,9 @@ import {
   InputEncoder,
   KEY_LABEL,
   LATENCY_PROFILES,
-  MODIFIER_KEYS,
   VK,
   comboLabel,
-  profileForApp,
+  profileForExecutable,
   type AppProfile,
   type KeyControl,
   type KeyName,
@@ -28,7 +27,7 @@ type Panel = 'displays' | 'control' | 'keyboard' | 'shortcuts' | 'quality' | 'se
 type Ripple = { id: number; kind: 'tap' | 'right' | 'drag'; x: number; y: number };
 
 const encoder = new InputEncoder();
-const keyboardKeys: KeyName[] = ['Cmd', 'Option', 'Control', 'Shift', 'Tab', 'Esc', 'Enter', 'Backspace', 'Delete', 'Up', 'Down', 'Left', 'Right', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'];
+const keyboardKeys: KeyName[] = ['Ctrl', 'Alt', 'Shift', 'Win', 'Tab', 'Esc', 'Enter', 'Delete', 'Backspace', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'];
 
 export function Session() {
   const snapshot = useSyncExternalStore(connection.subscribe, connection.getSnapshot);
@@ -65,7 +64,7 @@ export function Session() {
 
   const activeProfile = useMemo(() => {
     const profiles = allProfiles();
-    if (prefs.autoProfiles && snapshot.activeApp?.exe) return profileForApp(snapshot.activeApp.exe, profiles) ?? profiles.find((p) => p.id === prefs.activeProfileId) ?? profiles[0]!;
+    if (prefs.autoProfiles && snapshot.activeApp?.exe) return profileForExecutable(snapshot.activeApp.exe, profiles) ?? profiles.find((p) => p.id === prefs.activeProfileId) ?? profiles[0]!;
     return profiles.find((p) => p.id === prefs.activeProfileId) ?? profiles[0]!;
   }, [prefs.activeProfileId, prefs.autoProfiles, snapshot.activeApp]);
   const threeDNavigation: ThreeDNavigation = activeProfile.id === 'blender' || activeProfile.id === 'maya' || activeProfile.id === 'zbrush' || activeProfile.id === 'houdini' ? activeProfile.id : 'none';
@@ -151,20 +150,10 @@ export function Session() {
     const fallback = window.setTimeout(reveal, 4000);
     video.addEventListener('loadeddata', reveal, { once: true });
     video.srcObject = snapshot.stream;
-    // Safari pauses the element when the tab is hidden or restored from the cache.
-    const resume = () => {
-      if (!document.hidden && video.srcObject === snapshot.stream && video.paused) {
-        void video.play().catch(() => undefined);
-      }
-    };
-    resume();
-    video.addEventListener('loadedmetadata', resume);
-    document.addEventListener('visibilitychange', resume);
+    void video.play().catch(() => undefined);
     return () => {
       window.clearTimeout(fallback);
       video.removeEventListener('loadeddata', reveal);
-      video.removeEventListener('loadedmetadata', resume);
-      document.removeEventListener('visibilitychange', resume);
     };
   }, [snapshot.stream]);
 
@@ -198,8 +187,8 @@ export function Session() {
           window.setTimeout(() => setRipples((items) => items.filter((item) => item.id !== id)), 500);
         },
         onLocalCursorMove: (dx, dy) => setCursor((current) => ({ ...current, x: Math.max(0, Math.min(1, current.x + dx)), y: Math.max(0, Math.min(1, current.y + dy)), visible: true })),
-        onUndo: () => sendCombo(['Cmd', 'Z']),
-        onRedo: () => sendCombo(['Cmd', 'Shift', 'Z']),
+        onUndo: () => sendCombo(['Ctrl', 'Z']),
+        onRedo: () => sendCombo(['Ctrl', 'Shift', 'Z']),
         onActivity: activity,
         modifiersForClick: () => undefined,
         onInputSource: setInputSource,
@@ -350,8 +339,8 @@ export function Session() {
       {ripples.map((ripple) => <span key={ripple.id} className="touch-ripple" data-kind={ripple.kind} style={{ left: ripple.x, top: ripple.y }} />)}
 
       {prefs.stageMode === 'stream' && view.scale > 1.01 && <div className="zoom-indicator vp-glass">{Math.round(view.scale * 100)}% <IconButton icon="close" label="Reset zoom" size="sm" onClick={() => viewRef.current.reset()} /></div>}
-      {prefs.stageMode === 'stream' && <div className="input-source-indicator vp-glass" aria-live="polite"><Icon name={inputSource === 'pencil' ? 'pencil' : inputSource === 'pointer' ? 'trackpad' : 'touch'} size={16} /><span>{threeDNavigation !== 'none' ? activeProfile.name : 'macOS'}</span><span aria-hidden="true">·</span><span>{inputSource === 'pencil' ? 'Apple Pencil' : inputSource === 'pointer' ? 'Trackpad or mouse' : 'Fingers'}</span></div>}
-      {!snapshot.controlAllowed && <div className="banner vp-glass"><Icon name="eye" size={18} /> View only — input is disabled on the Mac</div>}
+      {prefs.stageMode === 'stream' && <div className="input-source-indicator vp-glass" aria-live="polite"><Icon name={inputSource === 'pencil' ? 'pencil' : inputSource === 'pointer' ? 'trackpad' : 'touch'} size={16} /><span>{threeDNavigation !== 'none' ? activeProfile.name : 'Windows'}</span><span aria-hidden="true">·</span><span>{inputSource === 'pencil' ? 'Apple Pencil' : inputSource === 'pointer' ? 'Trackpad or mouse' : 'Fingers'}</span></div>}
+      {!snapshot.controlAllowed && <div className="banner vp-glass"><Icon name="eye" size={18} /> View only — input is disabled on Windows</div>}
       {snapshot.phase === 'reconnecting' && !snapshot.switching && <div className="banner vp-glass"><span className="vp-spinner" /> Reconnecting securely…</div>}
 
       {prefs.showStats && <Stats state={snapshot} />}
@@ -377,7 +366,7 @@ export function Session() {
       <input
         ref={hiddenInputRef}
         className="hidden-input"
-        aria-label="Type on the Mac"
+        aria-label="Type on Windows"
         autoCapitalize="none"
         autoCorrect="off"
         onInput={(event) => {
@@ -437,13 +426,13 @@ function ControlPanel({ prefs, onMode }: { prefs: Preferences; onMode: (mode: Co
       <Row title="Natural scrolling" accessory={<Switch label="Natural scrolling" checked={prefs.naturalScrolling} onChange={(naturalScrolling) => updatePrefs({ naturalScrolling })} />} />
       <Row title="Tap to click" accessory={<Switch label="Tap to click" checked={prefs.tapToClick} onChange={(tapToClick) => updatePrefs({ tapToClick })} />} />
     </Group>
-    {prefs.controlMode === 'pencil' && <Group title="Apple Pencil"><Row title="Pressure & tilt" subtitle="macOS tablet pen" accessory={<Switch label="Pressure & tilt" checked={prefs.pencilTablet} onChange={(pencilTablet) => updatePrefs({ pencilTablet })} />} /><Row title="Pencil hover" accessory={<Switch label="Pencil hover" checked={prefs.pencilHover} onChange={(pencilHover) => updatePrefs({ pencilHover })} />} /></Group>}
+    {prefs.controlMode === 'pencil' && <Group title="Apple Pencil"><Row title="Windows Ink" accessory={<Switch label="Windows Ink" checked={prefs.pencilWindowsInk} onChange={(pencilWindowsInk) => updatePrefs({ pencilWindowsInk })} />} /><Row title="Pencil hover" accessory={<Switch label="Pencil hover" checked={prefs.pencilHover} onChange={(pencilHover) => updatePrefs({ pencilHover })} />} /></Group>}
   </>;
 }
 
 function KeyboardPanel({ onCombo, onTextFocus, latched, setLatched }: { onCombo: (keys: readonly KeyName[]) => void; onTextFocus: () => void; latched: Set<KeyName>; setLatched: React.Dispatch<React.SetStateAction<Set<KeyName>>> }) {
   const press = (key: KeyName) => {
-    if (MODIFIER_KEYS.includes(key)) {
+    if (['Ctrl', 'Alt', 'Shift', 'Win'].includes(key)) {
       const next = new Set(latched);
       if (next.has(key)) { connection.sendInput(encoder.key(VK[key], false)); next.delete(key); } else { connection.sendInput(encoder.key(VK[key], true)); next.add(key); }
       setLatched(next);
@@ -483,7 +472,7 @@ function QualityPanel({ prefs, state }: { prefs: Preferences; state: ReturnType<
 
 function SessionSettings({ prefs, state, onStageMode }: { prefs: Preferences; state: ReturnType<typeof connection.getSnapshot>; onStageMode: (mode: StageMode) => void }) {
   return <>
-    <Group title="Affichage"><div className="field-stack"><span>Surface de travail</span><Segmented block ariaLabel="Surface de travail" value={prefs.stageMode} options={[{ value: 'stream', label: 'Écran du Mac' }, { value: 'tablet', label: 'Tablette graphique' }]} onChange={(mode) => onStageMode(mode as StageMode)} /></div><p className="vp-footnote">Tablette graphique masque l’image du Mac et conserve les gestes de contrôle sur une surface noire à points fins.</p></Group>
+    <Group title="Affichage"><div className="field-stack"><span>Surface de travail</span><Segmented block ariaLabel="Surface de travail" value={prefs.stageMode} options={[{ value: 'stream', label: 'Écran du PC' }, { value: 'tablet', label: 'Tablette graphique' }]} onChange={(mode) => onStageMode(mode as StageMode)} /></div><p className="vp-footnote">Tablette graphique masque l’image du PC et conserve les gestes de contrôle sur une surface noire à points fins.</p></Group>
     <Group title="Interface"><Row icon="stats" title="Statistics overlay" accessory={<Switch label="Statistics overlay" checked={prefs.showStats} onChange={(showStats) => updatePrefs({ showStats })} />} /><Row icon="pointer" title="Remote cursor" accessory={<Switch label="Remote cursor" checked={prefs.showLocalCursor} onChange={(showLocalCursor) => updatePrefs({ showLocalCursor })} />} /><Row icon="collapse" title="Commandes masquées après 5 secondes" value="Activé" /><Row icon="fullscreen" title="Fullscreen" onClick={() => void toggleFullscreen()} chevron /></Group>
     <Group title="Connection"><Row icon="shield" title="Encryption" value="DTLS + E2EE" /><Row icon={state.link === 'usb' ? 'cable' : 'network'} title="Path" value={state.link === 'usb' ? 'Câble USB' : state.link === 'relay' || state.stats.candidateType === 'relay' ? 'Internet relay' : 'Réseau local'} /><Row icon="clock" title="Session" value={state.session?.expiresAt ? new Date(state.session.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Active'} /></Group>
     <Button variant="danger" icon="power" block onClick={() => { connection.disconnect(); setScreen('home'); }}>Disconnect</Button>

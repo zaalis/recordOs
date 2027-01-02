@@ -86,6 +86,35 @@ pub struct ClientCodec {
     pub power_efficient: bool,
 }
 
+/// Start of video on the cable tunnel (no SDP: there is no peer connection).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CableOffer {
+    pub t: String,
+    pub video: VideoSettings,
+    pub display: ClientDisplay,
+    /// The iPad wants to draw without receiving the picture.
+    #[serde(default)]
+    pub pictureless: bool,
+}
+
+impl CableOffer {
+    pub fn validate(&self) -> Result<(), Invalid> {
+        validate_video(&self.video)?;
+        validate_display(self.display)
+    }
+}
+
+fn validate_display(d: ClientDisplay) -> Result<(), Invalid> {
+    if !(100..=8192).contains(&d.width)
+        || !(100..=8192).contains(&d.height)
+        || !(24.0..=240.0).contains(&d.refresh_hz)
+    {
+        return Err(Invalid("display"));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RtcOffer {
@@ -94,6 +123,8 @@ pub struct RtcOffer {
     pub video: VideoSettings,
     pub display: ClientDisplay,
     pub codecs: Vec<ClientCodec>,
+    #[serde(default)]
+    pub pictureless: bool,
 }
 
 impl RtcOffer {
@@ -102,13 +133,7 @@ impl RtcOffer {
             return Err(Invalid("sdp"));
         }
         validate_video(&self.video)?;
-        let d = self.display;
-        if !(100..=8192).contains(&d.width)
-            || !(100..=8192).contains(&d.height)
-            || !(24.0..=240.0).contains(&d.refresh_hz)
-        {
-            return Err(Invalid("display"));
-        }
+        validate_display(self.display)?;
         if self.codecs.len() > 8 {
             return Err(Invalid("codecs"));
         }
@@ -187,6 +212,8 @@ pub struct AppliedVideo {
     pub target_kbps: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_reason: Option<String>,
+    /// No picture is sent; `width` and `height` are the size of the mapped display.
+    pub pictureless: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -224,6 +251,26 @@ pub enum ControlToAgent {
     },
     #[serde(rename = "keyframe")]
     Keyframe {},
+    /// Something the iPad noticed about itself (a stall, a cut), for the PC's log.
+    #[serde(rename = "client.log")]
+    ClientLog { text: String },
     #[serde(rename = "app.watch")]
     AppWatch { enabled: bool },
+    /// A choice made in the iPad's wheel, for the add-on of the foreground application.
+    #[serde(rename = "app.command")]
+    AppCommand { command: String, value: String },
+    /// The action ring as edited on the iPad.
+    #[serde(rename = "ring.save")]
+    RingSave(crate::ring::Ring),
+    /// A ring made or imported on the iPad, after its shortcuts were sent with `ring.save`.
+    #[serde(rename = "ring.adopt")]
+    RingAdopt(crate::profiles::Profile),
+    #[serde(rename = "ring.forget")]
+    RingForget { id: String },
+    /// The iPad's icon style, for the PC window.
+    #[serde(rename = "look.save")]
+    LookSave {
+        icons: crate::look::Icons,
+        tint: String,
+    },
 }

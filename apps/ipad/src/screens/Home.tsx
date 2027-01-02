@@ -15,12 +15,12 @@ interface ComputerEntry {
   known?: KnownComputer;
   hostname?: string;
   port?: number;
-  /** Cable endpoint this iPad reached (it is the tablet plugged into this Mac). */
+  /** Cable endpoint this iPad reached (it is the tablet plugged into this PC). */
   cable?: string;
 }
 
 /**
- * Finds the Macs this iPad reaches through a USB cable. With Wi-Fi, only when the Mac reports a
+ * Finds the PCs this iPad reaches through a USB cable. With Wi-Fi, only when the PC reports a
  * cable; without Wi-Fi, every few seconds from the endpoints learned earlier.
  */
 function useCablePaths(): Record<string, string> {
@@ -107,7 +107,7 @@ export function Home() {
     }
     const relayUrl = entry.status === 'paired' && entry.known?.relayUrl ? relayConnectUrl(entry.known.relayUrl, entry.agentId) : null;
     if (relayUrl && entry.known) {
-      // Not on this network: reach the Mac through its relay. The pinned key still authenticates it.
+      // Not on this network: reach the PC through its relay. The pinned key still authenticates it.
       void connection.connect(
         { agentId: entry.agentId, name: entry.name, fingerprint: entry.known.fingerprint, mode: 'auth', url: relayUrl },
         identity,
@@ -117,7 +117,7 @@ export function Home() {
       return;
     }
     if (entry.status !== 'here') {
-      // Another Mac hosts its own secure app origin: continue there.
+      // Another PC hosts its own secure app origin: continue there.
       const host = entry.hostname ?? entry.known?.hostname;
       const port = entry.port ?? entry.known?.port ?? 47800;
       if (host) {
@@ -144,7 +144,7 @@ export function Home() {
       <div className="ambient" />
       <div className="page-inner">
         <header className="topbar">
-          <span className="wordmark">Vision-Pro</span>
+          <span className="wordmark">Record OS</span>
           <IconButton icon="gear" label="Settings" onClick={() => setSheet('settings')} />
         </header>
 
@@ -165,7 +165,7 @@ export function Home() {
             <Icon name="computer" size={34} />
             <h3>No computers found</h3>
             <p style={{ margin: '0 auto', maxWidth: 420, lineHeight: 1.5 }}>
-              Open Vision-Pro on your Mac and choose Connect Device, then scan the QR code with this iPad.
+              Open Record OS on your Windows PC and choose Connect Device, then scan the QR code with this iPad.
             </p>
           </div>
         ) : (
@@ -227,7 +227,7 @@ export function Home() {
             <Icon name="plus" />
             <span>
               Add computer
-              <small>Enter the code shown on your Mac</small>
+              <small>Enter the code shown on your PC</small>
             </span>
           </button>
           <button type="button" className="action-tile" onClick={() => setSheet('scan')}>
@@ -243,7 +243,7 @@ export function Home() {
           <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <Icon name="lock" size={15} /> End-to-end encrypted connection
           </span>
-          <span>Vision-Pro {agent?.version ?? ''}</span>
+          <span>Record OS {agent?.version ?? ''}</span>
         </footer>
       </div>
 

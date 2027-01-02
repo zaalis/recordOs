@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { SignalingClient, generateDeviceIdentity, probeAgent, type ClientEvent, type DeviceIdentity, type SessionReady } from '../src/index.ts';
 
 const root = resolve(import.meta.dirname, '../../..');
-const exe = process.env.VP_AGENTD ?? join(root, 'agent/target/debug/vp-agentd');
+const exe = process.env.VP_AGENTD ?? join(root, 'agent/target/debug/vp-agentd.exe');
 const LAN = 'ws://127.0.0.1:47802/ws';
 const CABLE = 'ws://127.0.0.2:47802/ws';
 
@@ -93,10 +93,10 @@ try {
   assert.deepEqual(lanReady.usb?.urls, [CABLE]);
   console.log('✓ Wi-Fi session is "lan" and learns the cable endpoint');
 
-  // Only the Mac we paired with answers the probe.
+  // Only the PC we paired with answers the probe.
   assert.equal(await probeAgent(CABLE, agentId, 2000), true);
   assert.equal(await probeAgent(CABLE, 'x'.repeat(22), 2000), false);
-  console.log('✓ cable probe checks the Mac identity');
+  console.log('✓ cable probe checks the PC identity');
 
   // A session on the cable address is a USB session; its ICE candidate is the cable alone.
   const usb = open(CABLE, identity, 'auth');

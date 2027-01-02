@@ -9,9 +9,7 @@
 use super::display::Rect;
 use super::ffi;
 use super::keymap::{self, MacKey};
-use crate::input::{
-    GesturePhase, InputEvent, MouseButton, PenPhase, PenSample, TouchContact, TouchPhase,
-};
+use crate::input::{InputEvent, MouseButton, PenPhase, PenSample, TouchContact, TouchPhase};
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -47,6 +45,8 @@ impl InjectorHandle {
         let thread = std::thread::Builder::new()
             .name("vp-input".into())
             .spawn(move || {
+                super::system::prioritize_thread();
+                unsafe { ffi::vp_layout_refresh() };
                 if !super::permissions::accessibility_allowed() {
                     tracing::warn!("Accessibility permission is missing: macOS will ignore injected input until Vision-Pro is allowed in System Settings → Privacy & Security → Accessibility");
                 }
@@ -119,6 +119,16 @@ impl ClickTracker {
     }
 }
 
+/// A letter is typed with the key that carries it on the current layout (AZERTY, QWERTZ…).
+fn layout_code(vk: u16, fallback: u16) -> u16 {
+    if !(0x41..=0x5a).contains(&vk) {
+        return fallback;
+    }
+    unsafe { ffi::vp_layout_refresh() };
+    let code = unsafe { ffi::vp_keycode_for_char((vk + 0x20) as u16) };
+    u16::try_from(code).unwrap_or(fallback)
+}
+
 struct Injector {
     display: SharedRect,
     policy: InputPolicy,
@@ -137,7 +147,10 @@ struct Injector {
     touch_primary: Option<u8>,
     wheel_accum: (f32, f32),
     rel_accum: (f64, f64),
-    magnifying: bool,
+    /// The application in front keeps the real Control key (read when a modifier goes down).
+    keeps_control: bool,
+    /// Wire key → what was pressed on the Mac for it, so the release always matches.
+    sent: HashMap<u16, u16>,
     last_point: (f64, f64),
 }
 
@@ -159,7 +172,8 @@ impl Injector {
             touch_primary: None,
             wheel_accum: (0.0, 0.0),
             rel_accum: (0.0, 0.0),
-            magnifying: false,
+            keeps_control: false,
+            sent: HashMap::new(),
             last_point: (0.0, 0.0),
         }
     }
@@ -262,61 +276,23 @@ impl Injector {
                 self.last_point = point;
                 unsafe { ffi::vp_mouse_button(point.0, point.1, id, down, clicks, self.flags()) }
             }
-            InputEvent::Wheel {
-                dx,
-                dy,
-                precise,
-                at,
-            } if self.policy.mouse => {
+            InputEvent::Wheel { dx, dy, at } if self.policy.mouse => {
                 if let Some((x, y)) = at {
                     let point = self.to_screen(x, y);
                     self.move_to(point);
                 }
                 // Positive dy scrolls toward the end of the document; macOS expresses that as a
                 // negative wheel value (positive = toward the top / left).
-                let (vertical, horizontal) = if precise {
-                    self.wheel_accum.0 += -dy * PIXELS_PER_WHEEL_UNIT;
-                    self.wheel_accum.1 += -dx * PIXELS_PER_WHEEL_UNIT;
-                    (self.wheel_accum.0.trunc(), self.wheel_accum.1.trunc())
-                } else {
-                    self.wheel_accum.0 += -dy / 120.0;
-                    self.wheel_accum.1 += -dx / 120.0;
-                    (self.wheel_accum.0.trunc(), self.wheel_accum.1.trunc())
-                };
+                self.wheel_accum.0 += -dy * PIXELS_PER_WHEEL_UNIT;
+                self.wheel_accum.1 += -dx * PIXELS_PER_WHEEL_UNIT;
+                let (vertical, horizontal) =
+                    (self.wheel_accum.0.trunc(), self.wheel_accum.1.trunc());
                 self.wheel_accum.0 -= vertical;
                 self.wheel_accum.1 -= horizontal;
                 if vertical != 0.0 || horizontal != 0.0 {
                     unsafe {
-                        ffi::vp_scroll(vertical as i32, horizontal as i32, !precise, self.flags())
+                        ffi::vp_scroll(vertical as i32, horizontal as i32, false, self.flags())
                     }
-                }
-            }
-            InputEvent::Magnify { phase, delta, at } if self.policy.mouse => {
-                if let Some((x, y)) = at {
-                    let point = self.to_screen(x, y);
-                    if phase == GesturePhase::Begin {
-                        // Gestures are delivered to the window under the pointer.
-                        self.move_to(point);
-                    }
-                    self.last_point = point;
-                }
-                let point = self.last_point;
-                match phase {
-                    GesturePhase::Begin => {
-                        if self.magnifying {
-                            unsafe { ffi::vp_magnify(2, 0.0, point.0, point.1) }
-                        }
-                        self.magnifying = true;
-                        unsafe { ffi::vp_magnify(0, 0.0, point.0, point.1) }
-                    }
-                    GesturePhase::Change if self.magnifying => unsafe {
-                        ffi::vp_magnify(1, delta as f64, point.0, point.1)
-                    },
-                    GesturePhase::End if self.magnifying => {
-                        self.magnifying = false;
-                        unsafe { ffi::vp_magnify(2, 0.0, point.0, point.1) }
-                    }
-                    _ => {}
                 }
             }
             InputEvent::Key { vk, down } if self.policy.keyboard => {
@@ -355,7 +331,31 @@ impl Injector {
     }
 
     fn key(&mut self, vk: u16, down: bool) {
-        let Some(mac) = keymap::translate(vk) else {
+        let modifier = matches!(vk, 0x11 | 0x5b);
+        if modifier && down {
+            self.keeps_control = super::system::foreground_executable()
+                .is_some_and(|exe| keymap::keeps_control(&exe));
+        }
+        let mut flags_now = self.flags();
+        let effective = if down {
+            let effective = if modifier {
+                keymap::swapped(vk, self.keeps_control)
+            } else {
+                let (effective, adjusted) = keymap::shortcut(
+                    vk,
+                    self.sent.contains_key(&0x11),
+                    self.keeps_control,
+                    flags_now,
+                );
+                flags_now = adjusted;
+                effective
+            };
+            self.sent.insert(vk, effective);
+            effective
+        } else {
+            self.sent.remove(&vk).unwrap_or(vk)
+        };
+        let Some(mac) = keymap::translate(effective) else {
             return;
         };
         match mac {
@@ -368,7 +368,7 @@ impl Injector {
                 unsafe { ffi::vp_key(code, down, self.flags(), true) }
             }
             MacKey::Key { code, flags } => unsafe {
-                ffi::vp_key(code, down, self.flags() | flags, false)
+                ffi::vp_key(layout_code(effective, code), down, flags_now | flags, false)
             },
             MacKey::CapsLock => {
                 if down {
@@ -465,6 +465,8 @@ impl Injector {
             )
         };
         match sample.phase {
+            // A hover sample overtaken by the stroke's Down must not cut the stroke.
+            PenPhase::Hover if self.pen_in_contact => return,
             PenPhase::Hover => {
                 self.pen_proximity(sample.eraser);
                 point_event(0, BUTTON_LEFT, 0.0, self.flags());
@@ -545,11 +547,6 @@ impl Injector {
     }
 
     fn release_all(&mut self) {
-        if self.magnifying {
-            self.magnifying = false;
-            let point = self.last_point;
-            unsafe { ffi::vp_magnify(2, 0.0, point.0, point.1) }
-        }
         if let Some(last) = self.pen_last {
             if self.pen_in_contact || self.pen_in_range {
                 self.pen(PenSample {
@@ -574,6 +571,7 @@ impl Injector {
             self.key(vk, false);
         }
         self.modifiers.clear();
+        self.sent.clear();
         self.wheel_accum = (0.0, 0.0);
         self.rel_accum = (0.0, 0.0);
     }

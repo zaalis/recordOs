@@ -1,6 +1,6 @@
 //! Vision-Pro Internet relay.
 //!
-//! Lets an iPad reach its paired Mac when both are on different networks, without ever holding
+//! Lets an iPad reach its paired PC when both are on different networks, without ever holding
 //! keys: signaling stays end-to-end encrypted between the devices and media stays DTLS/SRTP.
 //! See docs/RELAY.md for the protocol, the threat model and deployment.
 

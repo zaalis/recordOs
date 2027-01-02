@@ -1,6 +1,6 @@
 /**
  * Signaling messages. Handshake messages are plaintext (inside TLS); everything after the
- * handshake travels inside `SecureChannel` frames, end-to-end encrypted between iPad and Mac,
+ * handshake travels inside `SecureChannel` frames, end-to-end encrypted between iPad and PC,
  * even when relayed by the optional account server.
  */
 import { LIMITS, PROTOCOL_VERSION } from './constants.ts';
@@ -21,7 +21,7 @@ export type HandshakeErrorCode =
   | 'not_local'
   | 'protocol'
   | 'internal'
-  /** Sent by a relay when the Mac is not connected to it. */
+  /** Sent by a relay when the PC is not connected to it. */
   | 'offline';
 
 export const deviceKinds = ['ipad', 'tablet', 'browser'] as const;
@@ -79,11 +79,11 @@ export interface SessionReady {
   agent: { id: string; name: string; version: string; hostname: string };
   caps: AgentCaps;
   expiresAt: number;
-  /** The Mac is also reachable through this Vision-Pro relay (learned inside the encrypted channel). */
+  /** The PC is also reachable through this Vision-Pro relay (learned inside the encrypted channel). */
   relay?: { url: string };
   /** Physical path of this session: Wi-Fi/Ethernet, a USB cable, or the Internet relay. */
   link?: SessionLink;
-  /** Cable endpoints of this Mac right now (a tablet connected by USB can move its session there). */
+  /** Cable endpoints of this PC right now (a tablet connected by USB can move its session there). */
   usb?: { urls: string[] };
   /** Relayed sessions only: media must use these TURN servers. */
   ice?: RelayIceConfig;
@@ -91,7 +91,7 @@ export interface SessionReady {
 
 export type SessionLink = 'lan' | 'usb' | 'relay';
 
-/** Sent to local-network sessions when a USB cable path to the Mac appears. */
+/** Sent to local-network sessions when a USB cable path to the PC appears. */
 export interface LinkUsb {
   t: 'link.usb';
   urls: string[];
@@ -105,7 +105,7 @@ function isPrivateV4(host: string): boolean {
 }
 
 /**
- * A cable signaling endpoint announced by the Mac: `wss://<private IPv4>:<port>/ws`, or plain `ws://`
+ * A cable signaling endpoint announced by the PC: `wss://<private IPv4>:<port>/ws`, or plain `ws://`
  * on a loopback address for development tests. Anything else is ignored.
  */
 export function cableSignalingUrl(value: unknown): string | null {
@@ -130,8 +130,8 @@ export function cableSignalingUrls(values: unknown): string[] {
 }
 
 /**
- * Addresses a Mac receives from an iPad's Personal Hotspot over USB (172.20.10.0/28, the iPad
- * being .1). Used only when the Mac cannot be reached otherwise and no cable address is known yet.
+ * Addresses a PC receives from an iPad's Personal Hotspot over USB (172.20.10.0/28, the iPad
+ * being .1). Used only when the PC cannot be reached otherwise and no cable address is known yet.
  */
 export function ipadHotspotUrls(port: number): string[] {
   return [2, 3, 4, 5].map((host) => `wss://172.20.10.${host}:${port}/ws`);
@@ -142,7 +142,7 @@ export interface RelayIceConfig {
   iceTransportPolicy: 'relay';
 }
 
-/** Signaling endpoint of a Mac on a relay. Only wss:// (or ws:// on loopback, for tests). */
+/** Signaling endpoint of a PC on a relay. Only wss:// (or ws:// on loopback, for tests). */
 export function relayConnectUrl(relayUrl: string, agentId: string): string | null {
   if (!/^[A-Za-z0-9_-]{22}$/.test(agentId)) return null;
   let url: URL;
@@ -249,6 +249,7 @@ export type ControlToAgent =
   | { t: 'ping'; id: number; t0: number }
   | { t: 'video.settings'; video: VideoSettings }
   | { t: 'display.select'; displayId: string }
+  | { t: 'client.log'; text: string }
   | { t: 'keyframe' }
   | { t: 'app.watch'; enabled: boolean };
 

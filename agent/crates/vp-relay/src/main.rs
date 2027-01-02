@@ -135,7 +135,7 @@ async fn main() -> anyhow::Result<()> {
         if config.access_token.is_some() {
             "token required"
         } else {
-            "any Vision-Pro Mac (set --token to restrict)"
+            "any Vision-Pro PC (set --token to restrict)"
         }
     );
     if config.tls.is_none() {

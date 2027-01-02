@@ -84,7 +84,7 @@ export async function refreshNearby(): Promise<void> {
   if (agent) void learnCable(agent.agentId, cableSignalingUrls(agent.usb?.urls));
 }
 
-/** Remembers the cable endpoints a paired Mac announces, for when Wi-Fi is not available. */
+/** Remembers the cable endpoints a paired PC announces, for when Wi-Fi is not available. */
 async function learnCable(agentId: string, urls: string[]): Promise<void> {
   const known = state.computers.find((c) => c.agentId === agentId);
   if (!known || !urls.length || JSON.stringify(known.usbUrls ?? []) === JSON.stringify(urls)) return;
@@ -92,9 +92,9 @@ async function learnCable(agentId: string, urls: string[]): Promise<void> {
 }
 
 /**
- * Cable endpoints to try for a Mac. When the app can ask the Mac (its origin answers), the Mac's
+ * Cable endpoints to try for a PC. When the app can ask the PC (its origin answers), the PC's
  * current answer is authoritative. Otherwise (no Wi-Fi), use the endpoints learned earlier and, on
- * an iPad, the addresses its Personal Hotspot gives a Mac over USB.
+ * an iPad, the addresses its Personal Hotspot gives a PC over USB.
  */
 export async function cableEndpoints(agentId: string, known: string[] = []): Promise<string[]> {
   const info = await fetchAgentInfo(AbortSignal.timeout(1500));
@@ -147,5 +147,5 @@ export async function upsertProfile(profile: AppProfile): Promise<void> {
 export async function removeProfile(id: string): Promise<void> {
   await deleteProfile(id);
   set({ customProfiles: await listProfiles() });
-  if (state.prefs.activeProfileId === id) updatePrefs({ activeProfileId: 'macos' });
+  if (state.prefs.activeProfileId === id) updatePrefs({ activeProfileId: 'windows' });
 }

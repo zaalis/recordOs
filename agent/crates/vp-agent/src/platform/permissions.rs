@@ -58,7 +58,7 @@ pub fn status() -> PermissionStatus {
 }
 
 /// Shows the system prompt when macOS still allows it, otherwise opens the matching pane of
-/// System Settings so the user can switch Vision-Pro on.
+/// System Settings so the user can switch Record OS on.
 pub fn request(permission: Permission) {
     let granted = match permission {
         Permission::ScreenRecording => unsafe { ffi::vp_screen_capture_request() },

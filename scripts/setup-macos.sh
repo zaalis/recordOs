@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prépare un Mac pour compiler Vision-Pro (à lancer une fois, depuis la racine du projet).
+# Prépare un Mac pour compiler Record OS (à lancer une fois, depuis la racine du projet).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31m✗ %s\033[0m\n' "$1" >&2; exit 1; }
 
-[[ "$(uname -s)" == "Darwin" ]] || fail "Vision-Pro pour macOS se compile uniquement sur un Mac."
+[[ "$(uname -s)" == "Darwin" ]] || fail "Record OS pour macOS se compile uniquement sur un Mac."
 
 version=$(sw_vers -productVersion)
 major=${version%%.*}

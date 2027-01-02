@@ -5,7 +5,7 @@
 //!   GET /v1/accept/{ticket}      agent data WebSocket for one iPad (one-time ticket)
 //!
 //! The relay never sees signaling plaintext: after the plaintext handshake (whose keys are
-//! pinned by the iPad), every message is AES-GCM encrypted between the iPad and the Mac.
+//! pinned by the iPad), every message is AES-GCM encrypted between the iPad and the PC.
 
 use crate::hub::Outgoing;
 use crate::util::{agent_id_from_public_key, b64u, from_b64u, is_agent_id, random_bytes};

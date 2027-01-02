@@ -1,11 +1,11 @@
 # Remote Access relay
 
-Remote Access lets a paired iPad control its Mac from any network. Both devices make outbound
+Remote Access lets a paired iPad control its PC from any network. Both devices make outbound
 connections to a Vision-Pro relay (`agent/crates/vp-relay`) that you operate. The relay routes
 bytes; it never holds a key that could read the screen, the input or the signaling.
 
 ```text
-iPad (any network)                     Relay (public host)                    Mac (home network)
+iPad (any network)                     Relay (public host)                    PC (home network)
   wss /v1/connect/<agentId>  ───────►  splice  ◄───────  wss /v1/accept/<ticket>
   TURN udp/tcp/tls :3478/5349 ───────► TURN ◄─ tunnel ─► UDP :3478 (WebSocket fallback)
                                         ▲
@@ -14,20 +14,20 @@ iPad (any network)                     Relay (public host)                    Ma
 
 ## How a relayed session works
 
-1. **Registration.** In Remote Access mode the Mac opens `wss://relay/v1/agent`, receives a random
+1. **Registration.** In Remote Access mode the PC opens `wss://relay/v1/agent`, receives a random
    nonce and signs `"Vision-Pro/1 relay-register" || nonce` with its agent identity key. The relay
-   derives the agent ID from the public key, so no Mac can register under another Mac's ID. A
+   derives the agent ID from the public key, so no PC can register under another PC's ID. A
    private relay can additionally require an access token.
 2. **Learning the relay.** Every session on the local network includes `relay.url` inside the
-   end-to-end encrypted `session.ready` message. The iPad stores it next to the pinned Mac key.
+   end-to-end encrypted `session.ready` message. The iPad stores it next to the pinned PC key.
 3. **Signaling.** Away from home the iPad opens `wss://relay/v1/connect/<agentId>`. The relay asks the
-   Mac to dial `wss://relay/v1/accept/<ticket>` (192-bit, single use, 10 s) and splices both sockets.
+   PC to dial `wss://relay/v1/accept/<ticket>` (192-bit, single use, 10 s) and splices both sockets.
    The unchanged Vision-Pro handshake then runs end to end: the iPad verifies the pinned agent key,
    so a malicious relay can only drop the connection.
-4. **Media.** For relayed sessions the Mac asks the relay for a TURN credential bound to a fresh
+4. **Media.** For relayed sessions the PC asks the relay for a TURN credential bound to a fresh
    virtual peer address and sends it to the iPad inside the encrypted channel (`session.ready.ice`).
-   The iPad uses `iceTransportPolicy: "relay"`; the Mac announces the virtual address as its only ICE
-   candidate. Packets travel iPad ⇄ TURN allocation ⇄ tunnel ⇄ Mac. WebRTC DTLS-SRTP and SCTP
+   The iPad uses `iceTransportPolicy: "relay"`; the PC announces the virtual address as its only ICE
+   candidate. Packets travel iPad ⇄ TURN allocation ⇄ tunnel ⇄ PC. WebRTC DTLS-SRTP and SCTP
    protect video and input exactly as on the local network.
 
 ## Security properties
@@ -36,12 +36,12 @@ iPad (any network)                     Relay (public host)                    Ma
 | --- | --- |
 | Relay reads or alters signaling | Handshake pinned to the agent key, AES-GCM frames, transcript signatures |
 | Relay reads or alters video/input | DTLS fingerprints exchanged over the encrypted channel; DTLS-SRTP/SCTP |
-| Relay impersonates the Mac | iPad rejects any agent key that differs from the pinned fingerprint |
-| Someone registers as your Mac | Registration requires a signature by the agent private key |
-| Strangers pair over the Internet | Nearby (code-less) pairing is refused on relayed sessions; a code or QR proof and approval on the Mac are required |
+| Relay impersonates the PC | iPad rejects any agent key that differs from the pinned fingerprint |
+| Someone registers as your PC | Registration requires a signature by the agent private key |
+| Strangers pair over the Internet | Nearby (code-less) pairing is refused on relayed sessions; a code or QR proof and PC approval are required |
 | Relay used as an open TURN proxy | Credentials are only issued to registered agents; permissions, channels and indications are restricted to that agent's leased virtual address |
-| Brute force from the Internet | Relay rate limits per source; the Mac applies its lockout policy to the client IP reported by the relay |
-| Unwanted exposure | Local Only mode never starts the relay client; the Mac never listens on a public port |
+| Brute force from the Internet | Relay rate limits per source; the PC applies its lockout policy to the client IP reported by the relay |
+| Unwanted exposure | Local Only mode never starts the relay client; the PC never listens on a public port |
 
 The relay operator can observe metadata: which agent IDs are online, client IP addresses, timing
 and traffic volume.
@@ -53,7 +53,7 @@ Requirements: a public host (VPS) with a DNS name, and these inbound ports:
 | Port | Protocol | Purpose |
 | --- | --- | --- |
 | 443 | TCP | `wss://` signaling and agent registration |
-| 3478 | UDP + TCP | TURN for iPads, media tunnel for Macs |
+| 3478 | UDP + TCP | TURN for iPads, media tunnel for PCs |
 | 5349 | TCP | TURN over TLS (networks that only allow TLS) |
 
 A certificate trusted by iPadOS is mandatory (for example Let's Encrypt):
@@ -83,14 +83,14 @@ docker run -d --restart unless-stopped -p 443:443 -p 3478:3478/udp -p 3478:3478 
 
 Or natively: `cargo build --release -p vp-relay`.
 
-## Configuring the Mac and the iPad
+## Configuring the PC and the iPad
 
-1. On the Mac: **Network → Remote Access**, enter `relay.example.com` and the access token, then save.
+1. On the PC: **Network → Remote Access**, enter `relay.example.com` and the access token, then save.
    The status shows *Reachable from the Internet* once registered (and whether media uses UDP).
 2. Connect the iPad once on the local network. The next session records the relay.
-3. Away from home, open Vision-Pro on the iPad: the Mac appears with **Via Internet**.
+3. Away from home, open Vision-Pro on the iPad: the PC appears with **Via Internet**.
 
-The cached iPad app keeps the Mac's Content-Security-Policy, which already allows the configured relay.
+The cached iPad app keeps the PC's Content-Security-Policy, which already allows the configured relay.
 After changing the relay address, open the app once on the local network.
 
 ## Tests

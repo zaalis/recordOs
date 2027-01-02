@@ -3,6 +3,9 @@
  * Compiled with ARC (-fobjc-arc) by build.rs for macOS 13 and newer.
  */
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+#include <pthread/qos.h>
+#include <stdatomic.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -865,55 +868,11 @@ void vp_tablet_point(double x, double y, int32_t phase, int32_t button, double p
     vp_post(event, flags);
 }
 
-/* Trackpad gestures are not part of the public Quartz API. These WindowServer event fields are the
- * long-stable ones also used by Hammerspoon (hs.eventtap.event.newGesture). If a future macOS
- * ignores them, pinch simply does nothing and the iPad's local zoom remains available. */
-enum {
-    VP_EVENT_GESTURE = 29,
-    VP_FIELD_GESTURE_HID_TYPE = 110,
-    VP_FIELD_GESTURE_ZOOM_VALUE = 113,
-    VP_FIELD_GESTURE_PHASE = 132,
-    VP_HID_ZOOM = 8,
-    VP_HID_GESTURE_BEGIN = 61,
-    VP_HID_GESTURE_END = 62,
-};
-
-static void vp_gesture_event(int64_t hid_type, int64_t phase, double magnification, CGPoint point) {
-    CGEventRef event = CGEventCreate(vp_source());
-    if (!event) return;
-    CGEventSetType(event, (CGEventType)VP_EVENT_GESTURE);
-    CGEventSetLocation(event, point);
-    CGEventSetIntegerValueField(event, (CGEventField)VP_FIELD_GESTURE_HID_TYPE, hid_type);
-    if (hid_type == VP_HID_ZOOM) {
-        CGEventSetDoubleValueField(event, (CGEventField)VP_FIELD_GESTURE_ZOOM_VALUE, magnification);
-        CGEventSetIntegerValueField(event, (CGEventField)VP_FIELD_GESTURE_PHASE, phase);
-    }
-    CGEventPost(kCGHIDEventTap, event);
-    CFRelease(event);
-}
-
-void vp_magnify(int32_t phase, double magnification, double x, double y) {
-    CGPoint point = CGPointMake(x, y);
-    switch (phase) {
-        case 0:
-            vp_gesture_event(VP_HID_GESTURE_BEGIN, 0, 0, point);
-            vp_gesture_event(VP_HID_ZOOM, 1 /* began */, 0, point);
-            break;
-        case 1:
-            vp_gesture_event(VP_HID_ZOOM, 2 /* changed */, magnification, point);
-            break;
-        default:
-            vp_gesture_event(VP_HID_ZOOM, 4 /* ended */, 0, point);
-            vp_gesture_event(VP_HID_GESTURE_END, 0, 0, point);
-            break;
-    }
-}
-
 /* ============================================================================================ */
 /* System                                                                                       */
 /* ============================================================================================ */
 
-bool vp_frontmost_app(char *bundle_id, size_t bundle_len, char *name, size_t name_len) {
+bool vp_frontmost_app(int32_t *out_pid, char *bundle_id, size_t bundle_len, char *path, size_t path_len) {
     @autoreleasepool {
         /* The window list is ordered front to back and, unlike NSWorkspace, stays current in
          * processes that do not run an AppKit event loop (the headless agent). */
@@ -942,9 +901,135 @@ bool vp_frontmost_app(char *bundle_id, size_t bundle_len, char *name, size_t nam
         NSString *identifier = app.bundleIdentifier ?: app.executableURL.lastPathComponent ?: @"";
         if (!identifier.length) return false;
         vp_copy_string(identifier, bundle_id, bundle_len);
-        vp_copy_string(app.localizedName ?: identifier, name, name_len);
+        vp_copy_string(app.bundleURL.path ?: app.executableURL.path ?: identifier, path, path_len);
+        *out_pid = app.processIdentifier;
         return true;
     }
+}
+
+bool vp_running_apps(char *out, size_t len) {
+    @autoreleasepool {
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        for (NSRunningApplication *app in [NSWorkspace sharedWorkspace].runningApplications) {
+            if (app.activationPolicy != NSApplicationActivationPolicyRegular) continue;
+            if (app.bundleURL.path.length) [paths addObject:app.bundleURL.path];
+        }
+        if (!paths.count) return false;
+        vp_copy_string([paths componentsJoinedByString:@"\n"], out, len);
+        return true;
+    }
+}
+
+bool vp_file_icon(const char *path, uint8_t *rgba, size_t len) {
+    @autoreleasepool {
+        if (!path || !rgba || len < 64 * 64 * 4) return false;
+        NSString *file = [NSString stringWithUTF8String:path];
+        if (!file || ![[NSFileManager defaultManager] fileExistsAtPath:file]) return false;
+        NSImage *image = [[NSWorkspace sharedWorkspace] iconForFile:file];
+        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                           pixelsWide:64
+                                                                           pixelsHigh:64
+                                                                        bitsPerSample:8
+                                                                      samplesPerPixel:4
+                                                                             hasAlpha:YES
+                                                                             isPlanar:NO
+                                                                       colorSpaceName:NSDeviceRGBColorSpace
+                                                                          bytesPerRow:64 * 4
+                                                                         bitsPerPixel:32];
+        if (!image || !bitmap) return false;
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+        [image drawInRect:NSMakeRect(0, 0, 64, 64)];
+        [NSGraphicsContext restoreGraphicsState];
+        memcpy(rgba, bitmap.bitmapData, 64 * 64 * 4);
+        /* Premultiplied to straight alpha. */
+        for (size_t i = 0; i < 64 * 64 * 4; i += 4) {
+            uint32_t alpha = rgba[i + 3];
+            if (!alpha) continue;
+            for (int c = 0; c < 3; c++) {
+                uint32_t value = rgba[i + c] * 255u / alpha;
+                rgba[i + c] = (uint8_t)(value > 255 ? 255 : value);
+            }
+        }
+        return true;
+    }
+}
+
+static void vp_on_main(dispatch_block_t block) {
+    if ([NSThread isMainThread]) block();
+    else dispatch_sync(dispatch_get_main_queue(), block);
+}
+
+bool vp_file_panel(int32_t kind, const char *name, char *out, size_t len) {
+    __block bool chosen = false;
+    NSString *suggested = name ? [NSString stringWithUTF8String:name] : nil;
+    vp_on_main(^{
+        @autoreleasepool {
+            NSSavePanel *panel = nil;
+            if (kind == 0) {
+                panel = [NSSavePanel savePanel];
+                panel.nameFieldStringValue = suggested ?: @"";
+                panel.allowedFileTypes = @[ @"recordring" ];
+            } else {
+                NSOpenPanel *open = [NSOpenPanel openPanel];
+                open.canChooseFiles = YES;
+                open.canChooseDirectories = NO;
+                open.allowsMultipleSelection = NO;
+                open.allowedFileTypes = kind == 1 ? @[ @"recordring" ] : @[ @"app" ];
+                if (kind == 2) open.directoryURL = [NSURL fileURLWithPath:@"/Applications"];
+                panel = open;
+            }
+            [NSApp activateIgnoringOtherApps:YES];
+            if ([panel runModal] == NSModalResponseOK && panel.URL.path.length) {
+                vp_copy_string(panel.URL.path, out, len);
+                chosen = true;
+            }
+        }
+    });
+    return chosen;
+}
+
+/* Character of every key of the current layout. The layout API belongs to the main thread: other
+ * threads read this copy. */
+static _Atomic uint16_t vp_layout_chars[128];
+
+static void vp_read_layout(void) {
+    TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+    if (!source) return;
+    CFDataRef data = (CFDataRef)TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    if (data) {
+        const UCKeyboardLayout *layout = (const UCKeyboardLayout *)CFDataGetBytePtr(data);
+        for (uint16_t key = 0; key < 128; key++) {
+            UInt32 dead = 0;
+            UniChar chars[4];
+            UniCharCount count = 0;
+            OSStatus status = UCKeyTranslate(layout, key, kUCKeyActionDisplay, 0, LMGetKbdType(),
+                                             kUCKeyTranslateNoDeadKeysMask, &dead, 4, &count, chars);
+            atomic_store(&vp_layout_chars[key], status == noErr && count == 1 ? chars[0] : 0);
+        }
+    }
+    CFRelease(source);
+}
+
+void vp_layout_refresh(void) {
+    if ([NSThread isMainThread]) vp_read_layout();
+    else dispatch_async(dispatch_get_main_queue(), ^{ vp_read_layout(); });
+}
+
+uint16_t vp_key_char(uint16_t keycode) {
+    return keycode < 128 ? atomic_load(&vp_layout_chars[keycode]) : 0;
+}
+
+int32_t vp_keycode_for_char(uint16_t unit) {
+    /* The main block comes first: keypad keys (from 65) never win over it. */
+    for (int32_t key = 0; key < 51; key++) {
+        if (atomic_load(&vp_layout_chars[key]) == unit) return key;
+    }
+    return -1;
+}
+
+void vp_prioritize_thread(void) {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 }
 
 bool vp_computer_name(char *out, size_t len) {
@@ -968,7 +1053,7 @@ bool vp_cpu_brand(char *out, size_t len) {
 uint32_t vp_wake_acquire(void) {
     IOPMAssertionID assertion = 0;
     IOReturn result = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
-                                                  CFSTR("Vision-Pro remote session"), &assertion);
+                                                  CFSTR("Record OS remote session"), &assertion);
     return result == kIOReturnSuccess ? assertion : 0;
 }
 

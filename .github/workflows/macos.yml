@@ -1,0 +1,34 @@
+name: macOS app
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:web
+      - run: cargo test --manifest-path agent/Cargo.toml --workspace --no-fail-fast
+      # The user's Mac is an Intel one: build for both kinds of Mac.
+      - run: npm run tauri -w @vision-pro/desktop -- build --target universal-apple-darwin
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RecordOS-macOS
+          path: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error

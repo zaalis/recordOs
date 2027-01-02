@@ -23,10 +23,7 @@ import {
   clientInitSchema,
   parse,
   BUILTIN_PROFILES,
-  profileForApp,
-  ALLOWED_VKS,
-  VK,
-  comboLabel,
+  profileForExecutable,
   relayConnectUrl,
   cableSignalingUrl,
   cableSignalingUrls,
@@ -124,7 +121,6 @@ test('input encoder layouts', () => {
   assert.equal(enc.pen({ phase: 1, x: 0.2, y: 0.3, pressure: 0.5, tiltX: 10, tiltY: -10, twist: 0, buttons: 0 }).byteLength, 24);
   assert.equal(enc.touch([{ id: 1, phase: 1, x: 0, y: 0, pressure: 1 }]).byteLength, 24);
   assert.equal(enc.combo([0x11, 0x5a]).byteLength, 10);
-  assert.equal(enc.magnify(1, 0.05, 0.5, 0.5).byteLength, 20);
   assert.equal(enc.text('héllo')[0]!.byteLength, 16);
   const view = new DataView(enc.moveAbs(2, -1));
   assert.equal(view.getFloat32(4, true), 1);
@@ -132,31 +128,17 @@ test('input encoder layouts', () => {
 });
 
 test('pairing links', () => {
-  const link = { agentId: 'A'.repeat(22), fingerprint: 'B'.repeat(43), token: 'C'.repeat(22), name: "Bryan's MacBook Pro" };
+  const link = { agentId: 'A'.repeat(22), fingerprint: 'B'.repeat(43), token: 'C'.repeat(22), name: "Bryan's PC" };
   assert.deepEqual(parsePairingFragment(buildPairingFragment(link)), link);
   assert.equal(parsePairingFragment('#/pair?a=short'), null);
 });
 
-test('creative application profiles resolve from macOS bundle identifiers', () => {
-  assert.equal(profileForApp('org.blenderfoundation.blender', BUILTIN_PROFILES)?.id, 'blender');
-  assert.equal(profileForApp('com.autodesk.Maya.2025', BUILTIN_PROFILES)?.id, 'maya');
-  assert.equal(profileForApp('com.maxon.zbrush', BUILTIN_PROFILES)?.id, 'zbrush');
-  assert.equal(profileForApp('com.sidefx.houdini20.5', BUILTIN_PROFILES)?.id, 'houdini');
-  assert.equal(profileForApp('com.adobe.Photoshop', BUILTIN_PROFILES)?.id, 'photoshop');
-  assert.equal(profileForApp('com.apple.TextEdit', BUILTIN_PROFILES), undefined);
-});
-
-test('every built-in shortcut uses allowlisted Mac keys', () => {
-  for (const profile of BUILTIN_PROFILES) {
-    for (const section of profile.sections) {
-      for (const control of section.controls) {
-        const keys = control.type === 'key' ? control.keys : [...control.decrease, ...control.increase];
-        for (const key of keys) assert.ok(ALLOWED_VKS.has(VK[key]), `${profile.id}/${control.id}: ${key}`);
-      }
-    }
-  }
-  assert.equal(comboLabel(['Cmd', 'Shift', 'Z']), '⇧⌘Z');
-  assert.equal(comboLabel(['Control', 'Up']), '⌃↑');
+test('creative application profiles resolve from foreground executable names', () => {
+  assert.equal(profileForExecutable('BLENDER.EXE', BUILTIN_PROFILES)?.id, 'blender');
+  assert.equal(profileForExecutable('maya.exe', BUILTIN_PROFILES)?.id, 'maya');
+  assert.equal(profileForExecutable('zbrush.exe', BUILTIN_PROFILES)?.id, 'zbrush');
+  assert.equal(profileForExecutable('houdinifx.exe', BUILTIN_PROFILES)?.id, 'houdini');
+  assert.equal(profileForExecutable('notepad.exe', BUILTIN_PROFILES), undefined);
 });
 
 test('relay signaling URLs are restricted to wss (ws only on loopback)', () => {
@@ -186,7 +168,7 @@ test('cable signaling URLs only accept private IPv4 endpoints', () => {
   assert.deepEqual(ipadHotspotUrls(47800), ['wss://172.20.10.2:47800/ws', 'wss://172.20.10.3:47800/ws', 'wss://172.20.10.4:47800/ws', 'wss://172.20.10.5:47800/ws']);
 });
 
-test('probing a signaling endpoint checks the Mac identity', async () => {
+test('probing a signaling endpoint checks the PC identity', async () => {
   class FakeSocket {
     static answers = new Map<string, string | null>();
     onmessage: ((e: { data: string }) => void) | null = null;

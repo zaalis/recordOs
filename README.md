@@ -1,13 +1,25 @@
-# Vision-Pro pour macOS
+# Record OS pour macOS
 
-Vision-Pro transforme un iPad en surface de contrôle sécurisée et à faible latence pour un **Mac**. Le chemin local est direct : l'agent macOS gère la signalisation authentifiée, la capture d'écran (ScreenCaptureKit), l'encodage matériel (VideoToolbox), le flux WebRTC et l'injection des commandes (souris, clavier, Apple Pencil avec pression et inclinaison) sans jamais faire transiter la vidéo par un serveur.
+Record OS (anciennement Vision-Pro) transforme un iPad en surface de contrôle sécurisée et à faible latence pour un **Mac**. Le chemin local est direct : l'agent macOS gère la signalisation authentifiée, la capture d'écran (ScreenCaptureKit), l'encodage matériel (VideoToolbox), le flux WebRTC et l'injection des commandes (souris, clavier, Apple Pencil avec pression et inclinaison) sans jamais faire transiter la vidéo par un serveur.
 
-Ce dossier est la version **100 % macOS** du projet : aucun code, dépendance ni cible Windows.
+Cette branche (`macos`) est la version Mac de l'application Windows **0.12.0** : même fenêtre, même protocole et même application iPad native (`apps/ipad-native`), qui n'a pas besoin d'être recompilée différemment pour un Mac.
+
+## Comme sur Windows
+
+- **Câble direct** : branchez l'iPad, il se connecte sans Wi-Fi ni partage de connexion ; le Wi-Fi local prend le relais sans câble.
+- **Roue des outils** pour Blender, Maya, Houdini, ZBrush et Photoshop, et pour toute application ajoutée sur le Mac (son icône donne la couleur de la roue). Fichiers `.recordring` à exporter, importer ou ouvrir d'un double-clic.
+- **Navigation au doigt** dans Blender et Maya, **mode tablette graphique** sans image.
+- **Jumelage** par code à six chiffres et autorisation sur le Mac.
+
+## Touches
+
+Les roues enregistrent les mêmes codes que sur un PC ; l'agent Mac joue **Ctrl comme ⌘**. Blender et Maya gardent Control, sauf pour Z, S, O et N. Les lettres suivent la disposition du clavier (AZERTY compris).
 
 ## Contenu du projet
 
 | Chemin | Rôle |
 | --- | --- |
+| `apps/ipad-native` | Application iPad et iPhone native (SwiftUI) |
 | `apps/ipad` | PWA iPadOS/Safari : association, réception WebRTC, toucher, trackpad, Apple Pencil, profils créatifs, qualité, statistiques |
 | `apps/desktop` | Application Mac native (Tauri + WKWebView) : service, appareils, écrans, diffusion, commandes, sécurité, réseau, autorisations macOS |
 | `agent/crates/vp-agent` | Agent Rust : mDNS/Bonjour, signalisation WebSocket authentifiée, association, sessions, WebRTC, USB Direct, client du relais d’accès distant |
@@ -25,11 +37,11 @@ Ce dossier est la version **100 % macOS** du projet : aucun code, dépendance ni
 - **Outils de ligne de commande Xcode** : `xcode-select --install`
 - **Rust stable** (via [rustup](https://rustup.rs)) — les cibles `aarch64-apple-darwin` et `x86_64-apple-darwin` sont déclarées dans `rust-toolchain.toml`
 - **Node.js 22.12 ou plus récent**
-- iPad avec **Safari** (iPadOS 17 ou plus récent recommandé)
+- iPad sous iPadOS 17 ou plus récent (application native, ou Safari)
 
 ## Compiler sur le Mac
 
-Copiez le dossier `vision-pro-macos` sur le Mac, ouvrez le Terminal dans ce dossier puis :
+Sur le Mac, récupérez la branche `macos`, ouvrez le Terminal dans le dossier puis :
 
 ```bash
 bash scripts/setup-macos.sh
@@ -41,8 +53,8 @@ npm run build:mac
 
 Résultat :
 
-- `apps/desktop/src-tauri/target/release/bundle/macos/Vision-Pro.app`
-- `apps/desktop/src-tauri/target/release/bundle/dmg/Vision-Pro_0.1.0_*.dmg`
+- `apps/desktop/src-tauri/target/release/bundle/macos/Record OS.app`
+- `apps/desktop/src-tauri/target/release/bundle/dmg/Record OS_0.12.0_*.dmg`
 
 Pour un binaire **universel** (Apple silicon + Intel) :
 
@@ -60,13 +72,13 @@ bash scripts/build-macos.sh
 
 ## Premier lancement : autorisations macOS
 
-macOS protège l'écran et les entrées. Au premier lancement, ouvrez **Vision-Pro → Sécurité → Autorisations macOS** et autorisez :
+macOS protège l'écran et les entrées. Au premier lancement, ouvrez **Réglages → Sécurité → Autorisations macOS** et autorisez :
 
 1. **Enregistrement de l'écran** (Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran et de l'audio système) — nécessaire pour diffuser l'écran.
 2. **Accessibilité** (Réglages Système → Confidentialité et sécurité → Accessibilité) — nécessaire pour que l'iPad contrôle le pointeur, le clavier et l'Apple Pencil.
 3. **Réseau local** — macOS le demande automatiquement lors de la première connexion d'un iPad.
 
-Quittez puis rouvrez Vision-Pro si macOS le demande après avoir coché une autorisation.
+Quittez puis rouvrez Record OS si macOS le demande après avoir coché une autorisation.
 
 L'application n'est pas signée avec un certificat Developer ID : elle est signée « ad hoc » à la compilation. Si vous la copiez sur un autre Mac, ouvrez-la avec **clic droit → Ouvrir** la première fois. Après chaque recompilation, macOS peut demander de réactiver les autorisations (l'empreinte de l'app change). Pour distribuer l'app, signez-la et notarisez-la (variables `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` reconnues par Tauri).
 
@@ -120,7 +132,7 @@ cargo test --manifest-path agent/Cargo.toml -- --ignored
 | Encodage | VideoToolbox matériel (moteur multimédia Apple silicon ou Quick Sync Intel), H.264 High / HEVC Main, contrôle de débit faible latence, IDR à la demande ; repli logiciel OpenH264 |
 | Pointeur | Position et forme (`NSCursor`) envoyées à part : l'iPad dessine le curseur sans la latence vidéo |
 | Souris / trackpad | Quartz Event Services : vrais glissers, double et triple clics, deltas relatifs, défilement au pixel |
-| Pincement | Geste natif « magnify » de macOS (comme un trackpad Mac) ; molette pour Blender/Maya/ZBrush/Houdini |
+| Pincement | Molette, comme sur PC |
 | Apple Pencil | Stylet de tablette macOS : pression, inclinaison, rotation, gomme, proximité |
 | Clavier | Touches Mac (⌘ ⌥ ⌃ ⇧), touches fn, pavé numérique, touches multimédia ; gestes à 3 doigts → Mission Control, Spaces, sélecteur d'apps |
 | Profils créatifs | Détectés par identifiant de bundle : Blender, Maya, ZBrush, Houdini, Photoshop — raccourcis ⌘ |
@@ -130,13 +142,13 @@ cargo test --manifest-path agent/Cargo.toml -- --ignored
 | Démarrage | LaunchAgent « Ouvrir à l'ouverture de session » ; fermer la fenêtre garde le service actif, ⌘Q quitte |
 | Arrêt d'urgence | Raccourci global ⌘⌥⇧⌫ |
 
-## USB Direct (câble)
+## Câble
 
-Branchez l’iPad au Mac (USB-C, ou Lightning vers USB) : signalisation, image, curseur et commandes passent alors par le câble, sans Wi-Fi. Sur l’iPad (modèle Wi-Fi + Cellular) : **Réglages → Partage de connexion → Autoriser d’autres utilisateurs**, puis touchez **Se fier**. macOS inclut les pilotes : rien à installer. Le réglage se trouve dans **Réseau → Câble USB**. Détails : [docs/USB.md](docs/USB.md).
+Branchez l'iPad au Mac (USB-C, ou Lightning vers USB) et ouvrez Record OS sur l'iPad : l'agent passe par le service USB d'Apple déjà présent dans macOS (`usbmuxd`). Aucun pilote, aucun partage de connexion, aucun Wi-Fi. La première fois, touchez **Se fier** sur l'iPad. Les tablettes Android utilisent le modem USB : [docs/USB.md](docs/USB.md).
 
 ## Accès à distance (relais)
 
-Pour contrôler le Mac depuis un autre réseau, hébergez un relais Vision-Pro (`agent/crates/vp-relay`) et renseignez son adresse dans **Réseau → Accès à distance**. Le relais ne voit jamais l’image ni les frappes : tout reste chiffré de bout en bout. Détails : [docs/RELAY.md](docs/RELAY.md).
+Pour contrôler le Mac depuis un autre réseau, hébergez un relais Record OS (`agent/crates/vp-relay`) et renseignez son adresse dans **Réseau → Accès à distance**. Le relais ne voit jamais l’image ni les frappes : tout reste chiffré de bout en bout. Détails : [docs/RELAY.md](docs/RELAY.md).
 
 ## Service de comptes optionnel
 

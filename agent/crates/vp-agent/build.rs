@@ -27,6 +27,7 @@ fn main() {
     for framework in [
         "Foundation",
         "AppKit",
+        "Carbon",
         "ApplicationServices",
         "CoreFoundation",
         "CoreGraphics",

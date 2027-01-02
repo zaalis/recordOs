@@ -51,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     agent.start_service()?;
 
     let status = agent.status();
-    println!("\nVision-Pro {} — {}", status.version, status.computer_name);
+    println!("\nRecord OS {} — {}", status.version, status.computer_name);
     println!("  Agent     {}", status.agent_id);
     println!("  Key       {}", status.fingerprint);
     for address in &status.addresses {

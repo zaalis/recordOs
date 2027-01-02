@@ -5,10 +5,11 @@
 //! this module wraps it in safe Rust types.
 
 #[cfg(not(target_os = "macos"))]
-compile_error!("Vision-Pro for macOS builds only for macOS targets (aarch64-apple-darwin, x86_64-apple-darwin).");
+compile_error!("Record OS for macOS builds only for macOS targets (aarch64-apple-darwin, x86_64-apple-darwin).");
 
 mod ffi;
 
+pub mod apps;
 pub mod capture;
 pub mod display;
 pub mod engine;

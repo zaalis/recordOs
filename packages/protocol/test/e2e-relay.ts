@@ -32,7 +32,7 @@ const kinds = (events: ClientEvent[]) => events.map((e) => (e.type === 'error' ?
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function assertRelayedSession(session: SessionReady) {
-  assert.equal(session.relay?.url, RELAY, 'the Mac announces its relay inside the encrypted channel');
+  assert.equal(session.relay?.url, RELAY, 'the PC announces its relay inside the encrypted channel');
   assert.equal(session.ice?.iceTransportPolicy, 'relay');
   const server = session.ice!.iceServers[0]!;
   assert.ok(server.urls.includes(`turn:127.0.0.1:${TURN_PORT}?transport=udp`), JSON.stringify(server.urls));
@@ -82,7 +82,7 @@ await pause(400);
   const closed = new Promise<ClientEvent>((resolve) => client.on((e) => e.type === 'closed' && resolve(e)));
   (client as unknown as { socket: WebSocket }).socket.send(JSON.stringify({ t: 'enc', e: 0, s: 0, d: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }));
   await closed;
-  console.log('tampered frame: session closed by the Mac');
+  console.log('tampered frame: session closed by the PC');
 }
 
 {

@@ -11,11 +11,13 @@ use super::inject::SharedRect;
 use super::sw_encoder::SoftwareEncoder;
 use super::vt_encoder::VtEncoder;
 use crate::config::{CodecId, VideoSettings};
+use crate::media::cable::WINDOW;
 use crate::media::codec;
 use crate::media::rtc::{EncodedVideo, PipelineCommand, PipelineEvent, PipelineStats};
 use crate::protocol::{AppliedVideo, ClientDisplay, DisplayInfo};
 use crossbeam_channel::Receiver;
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,6 +35,12 @@ pub struct PipelineConfig {
     pub prevent_sleep: bool,
     /// Conservative bitrate used until the receiver's TWCC estimate is known.
     pub initial_bitrate_kbps: u32,
+    /// Lowest target in automatic bitrate mode (0 for network sessions).
+    pub floor_kbps: u32,
+    /// Cable flow control: encoding pauses while this many frames are unacknowledged.
+    pub outstanding: Option<Arc<AtomicU32>>,
+    /// Drawing tablet without a picture: only map input onto the display.
+    pub pictureless: bool,
 }
 
 enum Encoder {
@@ -89,9 +97,59 @@ pub fn spawn(
         .name("vp-capture".into())
         .spawn(move || {
             let _wake = config.prevent_sleep.then(super::system::WakeLock::acquire);
-            run(config, video, events, commands, display_rect, stats);
+            super::system::prioritize_thread();
+            if config.pictureless {
+                map_only(config, video, events, commands, display_rect);
+            } else {
+                run(config, video, events, commands, display_rect, stats);
+            }
         })
         .expect("capture thread")
+}
+
+/// No capture and no encoder: keeps the input mapped onto the chosen display until stopped.
+/// `_video` stays open so that the session does not mistake silence for a dead pipeline.
+fn map_only(
+    config: PipelineConfig,
+    _video: tokio::sync::mpsc::Sender<EncodedVideo>,
+    events: tokio::sync::mpsc::Sender<PipelineEvent>,
+    commands: Receiver<PipelineCommand>,
+    display_rect: SharedRect,
+) {
+    let mut display_id = config.display_id;
+    loop {
+        let outputs = display::outputs();
+        if let Some(output) = display_id
+            .as_ref()
+            .and_then(|id| outputs.iter().find(|o| &o.id == id))
+            .or_else(|| outputs.iter().find(|o| o.primary))
+            .or(outputs.first())
+        {
+            *display_rect.write() = output.bounds;
+        }
+        loop {
+            match commands.recv_timeout(Duration::from_secs(2)) {
+                Ok(PipelineCommand::Stop)
+                | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+                Ok(PipelineCommand::SelectDisplay(id)) => {
+                    if outputs.iter().any(|o| o.id == id) {
+                        display_id = Some(id);
+                        break;
+                    }
+                }
+                Ok(_) => {
+                    if events.is_closed() {
+                        return;
+                    }
+                }
+                // A resolution change moves the display: look at it again.
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => break,
+            }
+        }
+        if events.is_closed() {
+            return;
+        }
+    }
 }
 
 fn build_encoder(
@@ -182,7 +240,11 @@ fn run(
             let (width, height) = codec::resolve_size(&config.video, native, &config.client);
             let fps =
                 codec::resolve_fps(&config.video, output.refresh_hz, config.client.refresh_hz);
-            let target = codec::resolve_bitrate(&config.video, (width, height), fps, config.codec);
+            let mut target =
+                codec::resolve_bitrate(&config.video, (width, height), fps, config.codec);
+            if config.video.bitrate == crate::config::BitrateMode::Auto {
+                target = target.max(config.floor_kbps);
+            }
             let spec = codec::profile_spec(config.video.profile);
             {
                 let mut s = stats.lock();
@@ -219,6 +281,7 @@ fn run(
                 fps,
                 target_kbps: encoder.bitrate(),
                 fallback_reason: fallback,
+                pictureless: false,
             };
             Ok((capture, encoder, applied))
         })();
@@ -278,6 +341,14 @@ fn run(
                 return;
             }
 
+            // On the cable, wait for the iPad to catch up instead of queueing behind it.
+            let blocked = config
+                .outstanding
+                .as_ref()
+                .is_some_and(|c| c.load(Ordering::SeqCst) >= WINDOW);
+            if blocked {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             let since = last_encode.elapsed();
             let timeout = if dirty {
                 interval.saturating_sub(since)
@@ -318,9 +389,10 @@ fn run(
                 continue;
             };
             let since = last_encode.elapsed();
-            let due = (dirty && since + Duration::from_millis(1) >= interval)
-                || since >= IDLE_REFRESH
-                || (force_keyframe && since >= interval);
+            let due = !blocked
+                && ((dirty && since + Duration::from_millis(1) >= interval)
+                    || since >= IDLE_REFRESH
+                    || (force_keyframe && since >= interval));
             if !due {
                 continue;
             }
@@ -358,7 +430,11 @@ fn run(
                         rtp_time,
                     };
                     // Video has its own two-slot queue; cursor and control events never take it.
-                    if video_out.try_send(video).is_err() {
+                    let sent = video_out.try_send(video).is_ok();
+                    if let (true, Some(count)) = (sent, &config.outstanding) {
+                        count.fetch_add(1, Ordering::SeqCst);
+                    }
+                    if !sent {
                         // The network side is congested: the next frame must be a keyframe.
                         force_keyframe = true;
                     }
